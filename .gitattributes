@@ -1,0 +1,5 @@
+* text=auto eol=lf
+docs/index.html -text linguist-generated=true
+release-6.0.html -text linguist-generated=true
+src/vendor/* -text linguist-vendored=true
+src/offline-score-reference.json -text linguist-generated=true

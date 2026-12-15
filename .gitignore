@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+silhouette-journal*.json
+*backup*.json
+*.sqlite*
+*.csv
+*.xpt
+*.zip
+*.tar
+*.key
+*.pem
+.openai/

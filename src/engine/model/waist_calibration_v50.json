@@ -1,0 +1,19 @@
+{
+  "source": "Yaish et al., OSF VNC54, 6-month paired Data worksheet",
+  "parameters": {
+    "waist": {
+      "mean_log_ratio": -0.030935278531876994,
+      "individual_sd": 0.014854368004925672,
+      "mean_se": 0.00858256995305538,
+      "n": 21
+    },
+    "hip": {
+      "mean_log_ratio": -0.0123614261783572,
+      "individual_sd": 0.0,
+      "mean_se": 0.006657065231874752,
+      "n": 21
+    }
+  },
+  "lean_adjustment_6m_kg": -1.2093257186007114,
+  "status": "research only; leave-person-out pilot, external study transfer uncertain"
+}

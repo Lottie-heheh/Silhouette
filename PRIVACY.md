@@ -1,0 +1,22 @@
+# Приватность · Privacy
+
+## Что остаётся на устройстве
+
+Анкеты, профиль, настройки плана и сохранённые сценарии хранятся в localStorage текущего браузера под ключом silhouette-anthropometry-v1. Выбор языка хранится отдельно под ключом silhouette-release-welcome-v1. Браузер передаёт расчёт локальному Web Worker. Функция offlineFetch обрабатывает пути /api/forecast и /api/meta в памяти. Серверные обработчики для них отсутствуют.
+
+При открытии веб-версии хостинг обрабатывает запрос страницы и может записывать IP-адрес, время и сведения о браузере. Закрытая площадка может требовать авторизации. Переход по ссылке на исследование открывает внешний сайт. Приложение не передаёт анкету вместе с запросом. Загруженная страница рассчитывает прогноз без сети. Для повторного открытия без интернета сохрани автономный HTML.
+
+## Как сохранить данные
+
+- Файл JSON содержит профиль, даты, мерки, указанные погрешности, выбранные поля и сценарии. Экспортируются сохранённые данные. Несохранённые изменения формы, язык, графики и временные настройки просмотра в копию не входят.
+- Файл не защищён паролем. Папка загрузок может синхронизироваться с облаком по настройкам устройства. Проверяй место сохранения. Удаление журнала из браузера не удаляет ранее скачанные файлы.
+- Смена домена, протокола, порта, браузера или профиля браузера даёт отдельное хранилище. В режиме приватного просмотра данные могут исчезнуть при закрытии. Поведение отдельных файлов file:// зависит от браузера.
+- Скрипты с того же origin и люди с доступом к профилю браузера могут получить доступ к журналу. Доверяй владельцу размещения и обновлений. Если предпочитаешь проверенную фиксированную копию, скачай HTML и открой локально.
+
+## English
+
+The app keeps the journal and saved scenarios in browser localStorage. A separate preference stores language. Calculations run locally inside a Web Worker. The hosting provider can log normal page requests, including IP address and time. Private previews can require sign-in. Publications open external sites. The app does not send journal entries to those sites or to a forecast service.
+
+A JSON export contains saved profile data, dates, measurements, error estimates, selected fields and plans. It excludes unsaved edits, language and temporary visual settings. Downloads are unencrypted and may be synced by your device. Deleting the browser journal does not delete exports. Changing browser, profile, protocol, port or domain can make previous entries inaccessible. Back up before moving. Same-origin scripts and anyone using your browser profile may access local data. Use a dedicated HTTPS origin you trust or a verified local copy.
+
+[Web Storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) · [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/connect-src)
