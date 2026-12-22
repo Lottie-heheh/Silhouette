@@ -9,6 +9,12 @@ The existing [MIT licence](licenses/Interface-MIT.txt) covers the website implem
 | NumPy 2.0.2 | [Source](https://github.com/numpy/numpy/tree/v2.0.2) | [Licence](licenses/NumPy.txt) |
 | Reference measurements and model evidence | Sources tab in both languages | Individual providers' terms |
 
-The research database, raw visit tables and personal journals are excluded. The app contains the same reference measurements and fitted parameters as the existing 6.0 edition. The data manifest, bibliography and original validation reports are embedded in the Sources tab. Check redistribution terms for the reference material before public release.
+The research database, raw visit tables and personal journals are excluded. The app contains the 6.0 reference measurements and updated 6.3 calibration parameters. The data manifest, bibliography and original validation reports are embedded in the Sources tab. Check redistribution terms for the reference material before public release.
 
 В репозитории сохранена прежняя область действия MIT. Для публикации на другой площадке проверь условия распространения встроенных референсных данных. При переносе сайта сохрани сопроводительные уведомления и лицензии.
+
+## Соавторство · Contributors
+
+Автор проекта определяет цели и принимает решения о выпуске. ИИ-соавтор — **ChatGPT (OpenAI)**. Обозначение модели, указанное автором проекта, — **6.3 Astra**. Вклад включал разработку и проверку формул, программирование интерфейса, тесты и подготовку документации. Приложение не обращается к ChatGPT во время работы.
+
+The project author sets the research goals and makes release decisions. AI co-author **ChatGPT (OpenAI)** is credited by the project author as **6.3 Astra** for modelling, implementation, testing and documentation. There is no runtime dependency on ChatGPT.

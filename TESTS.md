@@ -1,25 +1,62 @@
-# Проверки перед публикацией
+# Проверка сборки 6.3
 
-Проверки проведены на искусственных данных и встроенном примере. Личные анкеты для тестов не использовались.
+Сборка и автотесты работают из корня проекта. Для браузерного движка нужен Node 24, для локальных проверок Python 3.12 и NumPy. В автономном HTML библиотеки уже встроены.
 
-| Проверка | Результат |
-| --- | --- |
-| Safari, раздача по HTTP на локальном сервере | После выбора языка появился прогноз на 12 месяцев. Талия в примере изменилась с 81,2 до 79,55 см. В журнале сервера один GET страницы из Safari. |
-| WebAssembly в Node | 57 сценариев и по четыре проверки индексов на каждом языке |
-| Обычный JSON | Выгрузка Blob, чтение, импорт, повторное открытие и повторный экспорт. Прогноз по импортируемой анкете проверял встроенный Web Worker в среде Node. |
-| Длинный JSON | Проверен перенос 400 дат с 44 полями и погрешностями, в компактной и форматированной записи. Для проверки размера использован искусственный журнал без заполненного профиля. Расчёт 400 полноценных анкет в этот тест не входит. |
-| Ошибка импорта | Повреждённый JSON, неверная структура, неподходящие параметры профиля, превышение лимита, отмена и переполнение хранилища не заменили старую запись. |
-| Совместимость | Проверены выгрузки из 5.9 и первоначальной 6.0 и их обратный перенос на обычном журнале. |
-| Состав сборки | Исходники вычислительного модуля, параметры, библиотека расчётов, манифест на обоих языках, библиография и референсы сверены с первоначальной 6.0. |
+```sh
+python3 build.py
+node --check src/app.mjs
+node tests/language.cjs docs/index.html
+node tests/journal.cjs docs/index.html
+node tests/engine.cjs docs/index.html
+python3 tests/progesterone.py
+python3 tests/personalization.py
+python3 tests/timing.py
+python3 research/fit_curve.py
+```
 
-Тест JSON вызывает исходные обработчики интерфейса. Выбор файла, браузерное хранилище и диалоги имитируются в памяти. В Safari проверено появление запроса на скачивание, разрешения браузера не менялись. Проверка на локальном сервере не подтверждает настройки стороннего хостинга. После привязки нового домена повтори шаги из DEPLOY.md.
+Сценарии проверяют баланс массы, производные показатели, интервалы, временные границы, выбор языка, перенос JSON, повторы, ручную погрешность, настройку семейного сценария и исключение будущих записей. Проверка 400 дат с 44 полями относится к сохранению и чтению JSON. Полный прогноз на 400 датах не тестировался.
 
-Tests use synthetic records. The Node backup test exercises the actual handlers with in-memory browser controls and storage. The large fixture tests serialization only. The Safari smoke test used a local HTTP server. The downloaded file was tested in memory, without changing browser download permissions. Verify the final origin separately after deployment.
+Для повторения проверки Yaish скачай архив [OSF VNC54](https://doi.org/10.17605/OSF.IO/VNC54) с Supplementary table.xlsx. Нужны также openpyxl и pandas. Сырые данные в исходники не включены.
 
-## Сценарий прогестерона и руководство
+```sh
+python3 research/fit_body.py /path/to/vnc54-osfstorage-archive.zip --test
+python3 research/fit_body.py /path/to/vnc54-osfstorage-archive.zip --test --sigma 0.5
+python3 research/fit_body.py /path/to/vnc54-osfstorage-archive.zip --test --sigma 1.5
+```
 
-Для отдельных тестов нужен Python с NumPy. Запуск из корня репозитория — `python3 -B tests/progesterone.py`. Проверки охватывают старт с начала ГТ, дробный месяц, отложенный и прошедший старт, известный объём и обхват, отсутствие экспозиции, нулевой эффект и прежнюю кривую плато. В tests/journal.cjs добавлена проверка настроек новых и старых журналов.
+Без ключа --write программы калибровки проверяют согласие с сохранёнными коэффициентами. С ключом --write они перезаписывают соответствующие параметры. После изменения пересобери HTML. Годовые исходы отдельного пользователя в эту проверку не входят.
 
-16,5% — среднее двух предварительных групповых оценок при стандартной дозе эстрадиола. В приложении это сценарный множитель объёма одной груди. При доле прошедшего года x между 0 и 1 используется множитель 1 + 0,165 × x × (2 − x). После года множитель постоянен. Форму кривой выбрали для плавного выхода на заданный уровень. Она не восстановлена из помесячных наблюдений. Если во время сценария появилась мерка, модель учитывает только изменение множителя относительно даты соответствующего последнего замера. Объём и обхват имеют отдельные опорные даты. Пересчёт в сантиметры приближённый. Старые пользовательские настройки плато используют исходную кривую до смены месяца или сброса процента.
+# Reproduction
 
-Источник — [Amsterdam UMC, EPATH 2025, с. 325](https://epath.eu/wp-content/uploads/2025/08/Abstract_booklet_2908.pdf#page=325). Для сравнения — [Nolan и соавт., 2022](https://pubmed.ncbi.nlm.nih.gov/35521814/). Показатель стадии Таннера не позволяет получить процент изменения объёма. Проверки реализации не устанавливают клиническую точность сценария.
+Run the commands above from the project root using Node 24 and Python 3.12 with NumPy. For the participant-level check add pandas and openpyxl and use the original OSF archive or the unmodified workbook. The --test flag excludes each participant in turn when fitting the group coefficients. Use --write only to replace saved calibration parameters, then rebuild the HTML. The 400-entry stress case tests backup handling only. The browser worker runs under Node. No live deployment is tested.
+
+## Аудит 6.3 и воспроизведение / Reproduction
+
+Run in order. The source archives and individual DXA rows are intentionally absent. Use the Yaish OSF archive above. For the NHANES input directory use CDC public [NHANES downloads](https://wwwn.cdc.gov/nchs/nhanes/). Supply DEMO, BMX and DXX files for cycles G, H, I, J (2011–2018) in a single directory, for example DEMO_G.XPT, BMX_G.XPT, DXX_G.XPT. Lowercase .xpt extensions also work.
+
+```sh
+python3 research/fit_regions.py /path/to/nhanes
+python3 research/fit_body.py /path/to/vnc54-osfstorage-archive.zip
+python3 research/fit_reference.py
+python3 research/fit_curve.py
+python3 research/fit_reference.py
+python3 research/mechanisms.py
+python3 tests/tissues.py
+python3 research/fit_body.py /path/to/vnc54-osfstorage-archive.zip --test
+python3 research/layers.py /path/to/vnc54-osfstorage-archive.zip
+```
+
+Append --write to the first six commands only when regenerating calibration and perturbation files. The reference is evaluated again after volume calibration because breast fat is a subset of torso fat. Rebuild after writing. The two evaluation commands do not overwrite saved parameters. Body and reference terms are refitted per person. Parameters estimated from external studies, the region reference and the breast calibration stay fixed. Group comparisons are descriptive.
+
+Первые шесть команд без --write сверяют результаты с сохранёнными файлами. Повторный запуск fit_reference.py учитывает обновлённую калибровку груди. Для проверки самих отключений и инвариантов не нужны исходные данные участников. Достаточно research/mechanisms.py и tests/tissues.py. Полный состав проверок и ограничения приведены в validation-6.3-ru.md.
+
+## Подготовка выпуска · Release checks
+
+После сборки проверь перенос демонстрационных данных из доверенной предыдущей версии. Тест исполняет встроенный код указанных HTML. Он проверяет перенос мерок, профиля, полей и сценариев и повторный экспорт JSON. Для ранней 6.0 отдельно проверяется перенос старой настройки прогестерона. Сами формулы и ключи хранения в релизной подготовке 6.3 не менялись.
+
+```sh
+node tests/upgrade.cjs docs/index.html /path/to/previous-release.html
+python3 package_release.py
+```
+
+The transition test executes the supplied trusted releases with synthetic records in memory. The packaging check verifies the CSP digest, both guides, the linked evaluation files and the offline HTML. The manifest lists the public files explicitly. Update it when adding or retiring files. Never add private input to the manifest or to the model directory. Use the HTML from dist as the GitHub release asset.

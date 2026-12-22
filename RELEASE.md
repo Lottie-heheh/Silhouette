@@ -1,19 +1,28 @@
-# Силуэт 6.0
+# Силуэт 6.3 · Silhouette 6.3
 
-Персональный журнал мерок и сценарии изменения состава тела, веса и тренировок на русском и английском языках. Работает автономно и на статическом HTTPS-хостинге.
+В этой версии можно увидеть, как модель переводит изменения массы и распределения тканей в сантиметры.
 
-**Как начать.** Скачай release-6.0.html и открой в браузере или воспользуйся веб-версией. При переходе между ними перенеси журнал через «Данные и копии». Файл JSON содержит личные данные без шифрования.
+- Под графиком появился раздел **«Из чего складывается изменение»**. Он показывает вклад жира, мышц, формы сечения и поправок к прогнозу.
+- В настройках можно сравнить модели тканей и геометрии с групповой поправкой и без неё.
+- Пересмотрены расчёты регионального жира, мышечного ответа, геометрии живота и связи объёма груди с обхватом.
+- Обновлены русское и английское руководства. В «Источниках» доступен отчёт о проверке 13 механизмов.
 
-Обе сборки используют одну модель 6.0. Для больших журналов поддерживаются копии до 8 МиБ. Старый файл 6.0 с лимитом 1 МиБ может не открыть очень большую резервную копию. Сохрани старую копию до успешного переноса.
+**Для запуска** скачай `release-6.3.html` и открой в браузере. Приложение работает локально.
 
-## Silhouette 6.0
+**Для переноса** сохрани JSON через «Данные и копии» в прежней версии. Если на обновлённом сайте журнал уже виден, импорт не требуется. Импорт заменяет текущий журнал целиком. Никому не передавай свой JSON.
 
-Track measurements and explore weight, training and body composition scenarios in English or Russian. Open release-6.0.html locally or use the hosted edition. Both use the same 6.0 model and run calculations in your browser. Use Data & backups to transfer your journal. Keep the unencrypted JSON private. The import limit is 8 MiB. Earlier builds with a 1 MiB limit may reject very large backups.
+Прогнозы по прежним меркам могут измениться. В проверке на 21 журнале средняя ошибка для бёдер оказалась выше, чем при повторе последней мерки. Индивидуальные прогнозы на годы остаются экспериментальными.
 
-### Уточнения к 6.0
+ИИ-соавтор — ChatGPT (OpenAI). В проекте модель указана как **6.3 Astra**.
 
-В «Личных данных и планах» теперь можно выбрать месяц начала сценария прогестерона. В разделе «Дискуссионно» можно сравнить дополнительный объём 16,5% за год с нулевым или собственным вариантом. В «Руководстве» появился раздел «Как работает модель» с примером перехода от состава тела к обхватам.
+---
 
-### Updates within 6.0
+## English
 
-Profile & plans now supports a configurable progesterone start month. Expand “Open to debate” to compare a tentative one-year 16.5% extra volume scenario with zero or a custom value. The new “How the model works” section explains how tissue distribution and cross-sections inform the forecast.
+Inspect how fat, muscle, geometry and calibration contribute to a forecast. Compare the tissue model with and without the group correction. The regional equations, abdominal sections, breast projection and bilingual guides have been revised. Find the 13-mechanism evaluation under **Sources**.
+
+Download `release-6.3.html` and open it locally. Export a JSON backup from the old version before moving. Skip import if your journal is already visible. Import replaces all current entries. Keep the backup private.
+
+Predictions may change with the same measurements. In the 21-journal evaluation, hip mean absolute error exceeded the last-reading baseline. Individual multi-year predictions remain experimental.
+
+AI co-author — ChatGPT (OpenAI), credited in the project as **6.3 Astra**.
