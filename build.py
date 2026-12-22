@@ -16,8 +16,18 @@ def pack():
 def embed(match):
     name=match[1]
     content=(SRC/name).read_text(encoding='utf-8').strip()
+    if name=='app.mjs':
+        for lang in ('ru','en'):
+            token='"@@guide-'+lang+'@@"'
+            if content.count(token)!=1:raise ValueError(token)
+            guide=(SRC/f'guide-{lang}.html').read_text(encoding='utf-8').strip()
+            content=content.replace(token,json.dumps(guide,ensure_ascii=False).replace('<',r'\u003c'))
     if name.endswith('.json'):
         payload=json.loads(content)
+        if name=='offline-docs.json':
+            for report in sorted(ROOT.glob('validation-*-??.md')):
+                version,lang=report.stem.removeprefix('validation-').rsplit('-',1)
+                payload[f"/docs/validation{version.replace('.','')}-{lang}.md"]=report.read_text(encoding='utf-8')
         if name=='vendor/runtime.json':
             payload['silhouette.zip']={'gzip':False,'data':pack()}
         content=json.dumps(payload,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
@@ -29,7 +39,7 @@ def build():
     raw=html.split('id="offline-app">',1)[1].split('</script>',1)[0].encode('utf-8')
     html=html.replace('@@HASH@@',encode(hashlib.sha256(raw).digest()))
     assert not re.search(r'@@[a-zA-Z0-9./-]+@@',html)
-    for name in ['docs/index.html','release-6.0.html']:
+    for name in ['docs/index.html','release-6.3.html']:
         file=ROOT/name
         file.parent.mkdir(exist_ok=True)
         file.write_bytes(html.encode('utf-8'))

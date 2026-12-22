@@ -20,3 +20,9 @@ The app keeps the journal and saved scenarios in browser localStorage. A separat
 A JSON export contains saved profile data, dates, measurements, error estimates, selected fields and plans. It excludes unsaved edits, language and temporary visual settings. Downloads are unencrypted and may be synced by your device. Deleting the browser journal does not delete exports. Changing browser, profile, protocol, port or domain can make previous entries inaccessible. Back up before moving. Same-origin scripts and anyone using your browser profile may access local data. Use a dedicated HTTPS origin you trust or a verified local copy.
 
 [Web Storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage) · [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/connect-src)
+
+## Публичные обновления · Public updates
+
+В репозиторий и релиз входят код, демонстрационные записи, параметры и сводные результаты проверок. Файл silhouette-journal.json остаётся у тебя. В обращении об ошибке используй демонстрационные данные и укажи версию приложения, браузер и шаги воспроизведения. Перед отправкой снимка экрана проверь даты, адрес страницы и поля с мерками.
+
+The public distribution includes code, sample data, parameters and aggregate checks. Keep silhouette-journal.json private. Use the demo to reproduce issues and review screenshots for dates, addresses and personal measurements before sharing.
