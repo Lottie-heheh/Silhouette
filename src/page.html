@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@HASH@@' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="x-dns-prefetch-control" content="off">
-  <meta name="description" content="Силуэт 6.0 · Silhouette. Explore measurements and body composition scenarios. Calculations run locally in your browser.">
+  <meta name="description" content="Силуэт 6.3 · Silhouette. Explore measurements and body composition scenarios. Calculations run locally in your browser.">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Силуэт — личная антропометрия</title>
@@ -98,6 +98,17 @@ details > :not(summary) { margin-top:11px; }
 .error { border-color:#804456; color:var(--bad); }
 .empty { padding:24px; text-align:center; }
 .status-line { font-size:12px; margin-top:10px; min-height:18px; color:var(--muted); }
+.component63 {display:grid;grid-template-columns: minmax(0,1.35fr) minmax(48px,1fr) 5em;gap:12px;align-items:center;padding:8px 0;font-size:.91rem;border-bottom:1px solid #ffffff0f;}
+.component63 b {text-align:right;font-variant-numeric:tabular-nums;}
+.meter63 {height:8px;display:block;position:relative;background:#ffffff0b;border-radius:4px;}
+.meter63::before {content:"";position:absolute;left:50%;top:-4px;height:16px;border-left:1px solid #b1a6c5;}
+.meter63 i {position:absolute;top:0;height:100%;border-radius:3px;}
+.totals63 {line-height:1.75;}
+@media(max-width:520px){.component63 {gap:5px;grid-template-columns:minmax(0,1fr) 5em;} .meter63 {grid-column:1/-1;grid-row:2;}}
+.curves62 { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:18px; margin:18px 0; }
+.curves62 > div { min-width:0; }
+#timing62 small { color:var(--muted);white-space:nowrap; }
+#timing62 td:first-child { white-space:normal;min-width:9em; }
 .table-wrap { overflow:auto; max-width:100%; }
 table { width:100%; border-collapse:collapse; text-align:left; font-variant-numeric:tabular-nums; }
 th,td { border-bottom:1px solid var(--line); padding:9px 10px; white-space:nowrap; font-size:13px; }
@@ -269,7 +280,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
   <a class="skip" href="#main">К содержанию</a>
   <div class="shell">
     <aside class="rail">
-      <a class="brand" href="#forecast"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Силуэт</strong><small>Anthropometry 6.0</small></span></a>
+      <a class="brand" href="#forecast"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Силуэт</strong><small>Anthropometry 6.3</small></span></a>
       <nav aria-label="Разделы сайта">
         <a href="#journal" data-page="journal"><span aria-hidden="true">▤</span> Анкеты</a>
         <a href="#profile" data-page="profile"><span aria-hidden="true">◎</span> Личные данные и планы</a>
@@ -281,7 +292,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
     <div class="main-shell">
       <div class="topbar"><span id="breadcrumb">Личное пространство / Прогноз</span><div class="top-actions"><a href="#guide">Руководство</a><a href="#sources">Источники</a><button type="button" class="button subtle" id="release-language-button" aria-label="Язык · RU / EN" title="Язык">RU / EN</button><button class="button subtle" id="backup-button" type="button">Данные и копии</button></div></div>
       <main id="main" tabindex="-1"></main>
-      <footer>Силуэт <span>·</span> Версия 6.0 <span>·</span> 15 декабря 2026</footer>
+      <footer>Силуэт <span>·</span> Версия 6.3 <span>·</span> 21 декабря 2026<br>ИИ-соавтор — ChatGPT (OpenAI) · 6.3 Astra</footer>
     </div>
   </div>
   <dialog id="dialog"></dialog>
@@ -290,7 +301,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
   <a class="skip" href="#main">Skip to content</a>
   <div class="shell">
     <aside class="rail">
-      <a class="brand" href="#forecast"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Silhouette</strong><small>Anthropometry 6.0</small></span></a>
+      <a class="brand" href="#forecast"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Silhouette</strong><small>Anthropometry 6.3</small></span></a>
       <nav aria-label="Main navigation">
         <a href="#journal" data-page="journal"><span aria-hidden="true">▤</span> Measurements</a>
         <a href="#profile" data-page="profile"><span aria-hidden="true">◎</span> Profile & plans</a>
@@ -302,7 +313,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
     <div class="main-shell">
       <div class="topbar"><span id="breadcrumb">Personal workspace / Forecasts</span><div class="top-actions"><a href="#guide">Guide</a><a href="#sources">Sources</a><button type="button" class="button subtle" id="release-language-button" aria-label="Language · RU / EN" title="Language">RU / EN</button><button class="button subtle" id="backup-button" type="button">Data & backups</button></div></div>
       <main id="main" tabindex="-1"></main>
-      <footer>Silhouette <span>·</span> Version 6.0 <span>·</span> 15 December 2026</footer>
+      <footer>Silhouette <span>·</span> Version 6.3 <span>·</span> 21 December 2026<br>AI co-author — ChatGPT (OpenAI) · 6.3 Astra</footer>
     </div>
   </div>
   <dialog id="dialog"></dialog>

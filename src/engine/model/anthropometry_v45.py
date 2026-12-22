@@ -10,7 +10,7 @@ from geometry_v45 import ellipse,section
 class Model(previous.Model):
     def predict(self,state):
         out,valid=super().predict(state)
-        if 'waist_breadth_navel' in self.extra0 and 'waist_depth_navel' in self.extra0:
+        if not getattr(self,'sections59',None) and 'waist_breadth_navel' in self.extra0 and 'waist_depth_navel' in self.extra0:
             b=self.extra0['waist_breadth_navel'];d=self.extra0['waist_depth_navel'];c=self.C0['abdomen']
             # Preserve the person's sampled baseline geometry, including the survey/protocol factor.
             q=c/ellipse(b,d);aspect=b/d

@@ -219,13 +219,17 @@ class Model:
             if not np.all(np.isfinite(height)&(height>1.3)&(height<2.2)):raise ValueError('invalid height')
             valid_height=np.ones(self.n,dtype=bool)
         training_age=np.exp(-self.age_training_rate*max(0.,(age+self.age)/2-55))
-        T=np.full(self.n,float(frac)) if frac is not None else sat(float(tm or 0),self.t_tau/training_age)
+        T=np.full(self.n,float(frac)) if frac is not None else getattr(self,"training_clock",sat)(float(tm or 0),self.t_tau/training_age)
         hf=self.hormone_progress(h,self.h_tau,12); hm=self.hormone_progress(h,self.hm_tau,12)
         b=self.hormone_progress(h,self.b_tau,12,preserve_legacy=True)
         Hlean_obs=self.hlean12*hm; Hfat_obs=self.hfat12*hf
+        off=getattr(self,'off63',())
+        if 'system' in off:
+            Hlean_obs=Hlean_obs*0.
+            Hfat_obs=Hfat_obs*0.
         Wnat=self.w0+Hlean_obs+Hfat_obs
         adjustment=self.recomposition_adjustment(h) if hasattr(self,"recomposition_adjustment") else 0.
-        Hlean_obs=Hlean_obs+adjustment
+        if "system" not in off:Hlean_obs=Hlean_obs+adjustment
         if 'weight_kg' not in state and 'bmi' not in state:
             weight_anchor=getattr(self,'weight_anchor',None)
             last=(weight_anchor(age,h) if weight_anchor else self.records[-1]['state'] if self.records else None)
@@ -255,8 +259,12 @@ class Model:
         HM=Hlean_obs-DLnat
         # Breast volume and gland mass share same latent growth process; total change counted in FFM only once.
         Vgain=self.vcap*self.hormone_progress(h,self.vtau,36,preserve_legacy=True)
+        if 'breast' in off:
+            Vgain=Vgain*0.
+            b=b*0.
         G=2*Vgain*self.gland_fraction*1.04/1000 if self.trans else np.zeros(self.n)
-        hmi=((HM-G)*self.hmuscle_share)[:,None]*H_M_SHARE
+        hmi=(self.muscle_change63(HM-G,hm) if self.trans and hasattr(self,'muscle_change63') else
+             ((HM-G)*self.hmuscle_share)[:,None]*H_M_SHARE)
         Mi0=self.M0[:,None]*self.ms0
         # Age muscle loss at fixed W changes FFM and hence fat, not a second weight pathway.
         age_region=np.array([.8,.8,1.2,1.2,.8,.8])
@@ -264,25 +272,26 @@ class Model:
         Mi_ref=Mi0+(self.q*DL)[:,None]*self.ms0+hmi+AM
         # Local plateau scales with the post-weight/HRT reference muscle, no temporary diet penalty.
         if "future_training_focus" in state and hasattr(self, "planned_gain"):
-            past = sat(float(state["training_at_origin"]),self.t_tau/training_age)
+            past = getattr(self,"training_clock",sat)(float(state["training_at_origin"]),self.t_tau/training_age)
             TM = self.planned_gain(Mi_ref,T,past,state["future_training_focus"])
         else:
             TM=self.training_muscle_gain(Mi_ref,T)
         Mi=Mi_ref+TM
-        O=self.O0+(1-self.q)*DL+G+(HM-G)*(1-self.hmuscle_share)+menopause_L
+        O=self.O0+(1-self.q)*DL+G+(HM-G)-hmi.sum(axis=1)+menopause_L
         L=self.L0+DL+HM+AM.sum(axis=1)+TM.sum(axis=1)+menopause_L;F=W-L
         # Invalid nonpositive tissue outcomes are tracked, not coerced into feasible forecasts.
         Fsafe=np.maximum(F,1e-10)
         # normalized disjoint regional depots. Distinct from aggregate fat growth.
-        logits=np.log(self.s0)+hf[:,None]*np.log(H_F)*self.hfat_response
-        # Preferential VAT loss only for weight-associated fat loss; no extra local training effect.
-        logits[:,2]+=self.vat_exp*np.minimum(0,np.log(Fsafe/F0))+self.age_vat_rate*ageyears # direct depot response to total fat loss, once
-        S=softmax(logits);Fi=F[:,None]*S;R=Fi/(F0[:,None]*self.s0)
         atomic_R=None
         if hasattr(self,"regional_ratios"):
             # Same total mass; only the fractions assigned to depots change.
             regional_h=self.deposition_progress(h) if self.trans and hasattr(self,"deposition_progress") else hf
             Fi,atomic_R=self.regional_ratios(F,F0,regional_h,ageyears,weight_only_fat=Fw);R=Fi/(F0[:,None]*self.s0)
+        else:
+            logits=np.log(self.s0)+hf[:,None]*np.log(H_F)*self.hfat_response
+            # Preferential VAT loss only for weight-associated fat loss; no extra local training effect.
+            logits[:,2]+=self.vat_exp*np.minimum(0,np.log(Fsafe/F0))+self.age_vat_rate*ageyears # direct depot response to total fat loss, once
+            S=softmax(logits);Fi=F[:,None]*S;R=Fi/(F0[:,None]*self.s0)
         if atomic_R is not None and self.trans:
             # Breast fat is a subset of upper-torso fat; exclude it from the non-breast section proxy.
             bf0=2*.7*self.v0*.90/1000
@@ -325,8 +334,30 @@ class Model:
             valid&=breast_fat_kg<=Fi[:,0]
             out['breast_fat_kg_subset']=breast_fat_kg
             out['breast_volume_ml']=.3*self.v0+Vgain*self.gland_fraction+breast_fat_ml
+            if hasattr(self,'tailD'):
+                # Only the volume deviation from a neutral torso fat ratio.
+                # Project a spherical cap to the tape, with a bounded response.
+                base=np.maximum(3.,self.C0['underbust']/16.)
+                def arc(v):
+                    r=np.maximum(base,(1.5*v/np.pi)**(1./3.))
+                    h=2*r*np.sinh(np.arcsinh(3*v/(np.pi*r**3))/3.)
+                    return 2*(r*r+h*h)*np.arctan(h/r)/h-2*r
+                # Part of the tape signal comes directly from a change of
+                # projection. Fit the remaining amplitude after this term.
+                neutral=arc(self.v0+Vgain)
+                delta=arc(out['breast_volume_ml'])-neutral
+                out['projection63']=.25*(neutral-arc(self.v0))
+                if 'projection' in self.off63:out['projection63']*=0.
+                out['breast_difference']+=out['projection63']
+                out['baseD63']=self.bcap*b
+                out['breast_difference']+=2.*np.tanh(delta/2.)
+                out['bust']=out['underbust']+out['breast_difference']
         else:out['breast_volume_ml']=np.full(self.n,np.nan) # no compatible population anchor for this measurement protocol
         out['wh_ratio']=np.divide(out['waist'],out['hip'],out=np.full(self.n,np.nan),where=out['hip']>0);out['ffmi']=L/height**2
+        if hasattr(self,'off63'):
+            out['training_gain63']=TM.sum(axis=1)
+            out['lean_shift63']=HM
+            out['weight_partition63']=DL
         # Check mass conservation on every valid draw.
         if valid.any():
             assert np.max(np.abs((Fi.sum(axis=1)-F)[valid]))<1e-7

@@ -7,7 +7,11 @@ import numpy as np
 
 from anthropometry_v4 import weighted_quantile
 from anthropometry_v52 import TILTS
-from trajectory import JournalModel, measured_trend
+from trajectory import JournalModel
+import individual as ind
+import kinetics
+from contributions import explain
+from copy import deepcopy
 from anthropometry_v42 import EXTRA
 from anthropometry_v43 import STATIC
 from metrics import METRICS, SPATIAL
@@ -16,7 +20,7 @@ DAYS_PER_MONTH = 365.2425 / 12
 PARTICLES = 8000
 SEED = 45
 TAPES = {"waist", "hip", "abdomen", "waist_nhanes"}
-STATIC_ONLY = (set(EXTRA) | set(STATIC)) - {"waist_breadth_navel", "waist_depth_navel"}
+STATIC_ONLY = (set(EXTRA) | set(STATIC)) - set(ind.DYNAMIC)
 cache_lock = RLock()
 cached_key = cached_model = None
 
@@ -142,11 +146,15 @@ def model_for(params, records, spatial):
     signature = (params, records, spatial, SEED, PARTICLES)
     if signature == cached_key:
         return cached_model
-    model = JournalModel(params, n=PARTICLES, seed=SEED, spatial_response=spatial)
+    model = JournalModel(params, n=PARTICLES, seed=SEED, spatial_response=spatial,
+        disable=["residual"] if params.get("mechanistic") else [])
+    model.prior61=ind.diagnostics(model,model.weights(),weighted_quantile)
+    model.context62=ind.context(records)
+    model.rates61=ind.rates(records) if params.get("jointTrend") else {}
     history_only = {}
     for record in records:
         observed = record["obs"]
-        optional = STATIC_ONLY.intersection(observed)
+        optional = (set(EXTRA)|set(STATIC)).intersection(observed)
         if optional:
             available, _ = model.predict(record["state"])
             for key in sorted(optional - available.keys()):
@@ -183,7 +191,12 @@ def forecast(payload):
         if not isinstance(visits, list) or not any(visit.get("date") == chosen_origin.isoformat() for visit in visits):
             raise ValueError("Выбранная точка старта должна совпадать с датой анкеты.")
         visits = [visit for visit in visits if read_date(visit.get("date"), "Дата измерения") <= chosen_origin]
+    visits=sorted(deepcopy(visits),key=lambda v:v.get("date",""))
+    error_info=ind.pool_errors(visits)
     params, ref, hrt, last, records = prepare(profile, visits)
+    params["familyShift"]=number(options.get("familyShift",0.),"Family scenario",-1.,1.)
+    params["mechanistic"]=options.get("tapeMode")=="mechanistic"
+    params["jointTrend"]=options.get("tapeMode","trend")=="trend"
     training_start = read_date(profile.get("trainingDate"), "Начало тренировок", optional=True)
     origin, last_state = last if last else (ref, {"weight_kg": params.get("reference_weight_kg", 72.3),
         "hrt_months": exposure(ref, hrt),
@@ -258,31 +271,34 @@ def forecast(payload):
                                 if keys.intersection(r["obs"])), default=0.))
     volume_anchor = anchor_factor({"breast_volume_ml"})
     tape_anchor = anchor_factor({"bust","breast_difference"})
-    if response not in ("trend", "structural", "weight", "full"):
+    if response not in ("trend", "mechanistic", "structural", "weight", "full"):
         raise ValueError("Неизвестный режим прогноза по журналу.")
     points, minimum_mass = [], 1.
     with cache_lock:
         model, history_only = model_for(params, records, spatial)
         model._weight_origin53 = dict(last_state,age_years=params["age"]+months_since(ref,origin)/12.)
         weights = model.weights()
-        trends = {}
-        anchor_centers = {}
-        if response == "trend":
-            anchors = {}
-            def past_center(rec,key):
-                stamp=rec["month"]
-                if stamp not in anchors:
-                    old, keep=model.predict(rec["state"])
-                    anchors[stamp]={k:weighted_quantile(old[k],weights*keep)[1]
-                        for k in keys if k in old and (k in rec["obs"] or k=="breast_difference")}
-                return anchors[stamp].get(key)
-            for key in keys:
-                if key in STATIC_ONLY or "sigma" not in METRICS[key] or key.endswith("_kg") or key=="fat_pct" or key.startswith(("fat_","muscle_")):
-                    continue
-                trend=measured_trend(model.records,key,past_center)
-                if trend is not None:
-                    trends[key]=trend
-                    anchor_centers[key]=anchors[trend.last_month][key]
+        trends={}
+        anchors={}
+        if response=="trend":
+            journal=ind.history(model.records)
+            for key,series in journal.items():
+                if key not in keys or key not in [*ind.DYNAMIC,'bust']:continue
+                t,y,sd,st=series[-1]
+                if t not in anchors:
+                    predicted,mask=model.predict(st)
+                    anchors[t]=({k:predicted[k] for k,hist in journal.items()
+                                if hist[-1][0]==t and k in predicted and k in keys},mask)
+                old,keep=anchors[t]
+                if key not in old:continue
+                past=old[key]+ind.shift(model,key,t,st["weight_kg"])
+                center=weighted_quantile(past,weights*keep)[1]
+                # Shrink the last innovation gradually, without fitting a second slope.
+                level_sd=np.hypot(sd,1.) if key in ('waist','hip','abdomen','waist_nhanes') else sd
+                error=level_sd*np.tanh((y-center)/level_sd) if len(series)>1 else 0.
+                # Do not let a post-fit reversion of one tape move the paired difference.
+                if key in ('bust','underbust','breast_difference','breast_volume_ml'):error=0.
+                trends[key]=(t,y,center,error)
         sample_months = {horizon * index / 12 for index in range(13)}
         sample_months.update(month for month, _ in [*weight_schedule, *schedule] if 0 < month < horizon)
         # A graph segment crossing the start must not visually move the
@@ -324,15 +340,24 @@ def forecast(payload):
             minimum_mass = min(minimum_mass, support)
             values = {key: weighted_quantile(prediction[key], weights * valid) if key in prediction else [None] * 3 for key in keys}
             measured = {}
+            extra63={}
             if response in ("weight", "full") and TAPES.intersection(keys):
                 tapes = model.forecast_tape(state, tuple(k for k in keys if k in TAPES), response=float(response == "full"))
                 for key in TAPES.intersection(keys):
                     if tapes[key]["anchor_used"]:
                         values[key] = tapes[key]["estimate_5_50_95"]
                         measured[key] = tapes[key]["measurement_5_50_95"]
-            for key, trend in trends.items():
-                if values[key][1] is not None:
-                    values[key]=trend.adjust(elapsed,anchor_centers[key],values[key],key!="breast_difference")
+            for key,(t,y,center,error) in trends.items():
+                if values[key][1] is None:continue
+                shift=ind.shift(model,key,elapsed,prediction["weight_kg"])
+                q=values[key] if np.isscalar(shift) else weighted_quantile(prediction[key]+shift,weights*valid)
+                # Relax the anchor smoothly for torso measurements instead of
+                # introducing a large, immediate reverse velocity at the origin.
+                lag=max(0.,elapsed-t)
+                relax=(lag/2.)**3 if key in ('waist','hip','abdomen','waist_nhanes') else lag/.75
+                correction=y-center+np.expm1(-relax)*error
+                if key=="breast_difference" or q[1]+correction>0:
+                    values[key]=[float(v+correction if key=="breast_difference" else max(0.,v+correction)) for v in q]
             # Keep the displayed center of derived metrics consistent. Marginal
             # quantiles are not additive, so preserve each side's deviation.
             def align(k, center):
@@ -342,8 +367,8 @@ def forecast(payload):
 
             if "breast_difference" in values and all(values[k][1] is not None for k in ("bust","underbust","breast_difference")):
                 if ("breast_difference" in trends and
-                    trends["breast_difference"].last_month >
-                    max([trends[k].last_month for k in ("bust","underbust") if k in trends] or [-1.])):
+                    trends["breast_difference"][0] >
+                    max([trends[k][0] for k in ("bust","underbust") if k in trends] or [-1.])):
                     align("bust",values["underbust"][1]+values["breast_difference"][1])
                 align("breast_difference",values["bust"][1]-values["underbust"][1])
                 if progesterone and progesterone_pct and state["hrt_months"]>progesterone_start:
@@ -361,6 +386,7 @@ def forecast(payload):
                         # Compare the same underlying volume at the two tape
                         # factors. A recorded bust at the origin stays exact.
                         extra = float(arc(volume*mult)-arc(volume*tape_anchor/volume_anchor))
+                        extra63=dict(bust=extra,breast_difference=extra,breast_volume_ml=float(volume*(mult-1.)))
                         for k in ("bust","breast_difference"):
                             align(k,values[k][1]+extra)
                         values["breast_volume_ml"] = [float(q*mult) for q in values["breast_volume_ml"]]
@@ -372,27 +398,37 @@ def forecast(payload):
                 align("fat_pct",100.*fat/w)
             if response=="trend":
                 from anthropometry_v4 import SIGMA
-                for k in trends:
+                for k in values.keys() & SIGMA.keys():
                     lo,mid,hi=values[k]
                     if mid is not None:
                         # Independent future tape error, scaled by the documented typical protocol.
-                        err=1.64485362695*SIGMA[k]
+                        scale=error_info.get(k,{}).get('single',SIGMA[k])
+                        mismatch=1.0 if k in ('waist','hip','abdomen','waist_nhanes') else 0.
+                        # The early cohort residual contains measurement noise already.
+                        # Use it as a variance floor for the whole prediction, never add it twice.
+                        err=1.64485362695*np.hypot(scale,mismatch)
+                        if k in ('waist','hip') and k in trends and state["hrt_months"]>0:
+                            years=max(0.,elapsed-trends[k][0])/12.
+                            floor=1.64485362695*model.calibration56['residual'][k]*np.sqrt(min(2.,4.*years))
+                            err=max(err,np.sqrt(max(0.,floor**2-((hi-lo)/2)**2)))
                         low=mid-np.hypot(mid-lo,err)
                         measured[k]=[float(low if k=="breast_difference" else max(0.,low)),mid,
                                      float(mid+np.hypot(hi-mid,err))]
+            if not month:first63=(prediction,valid,elapsed,extra63)
             values = {k:values[k] for k in requested}
             measured = {k:v for k,v in measured.items() if k in requested}
             points.append(dict(date=stamp.isoformat(), values=values, measurement=measured,
                                hrtMonths=state["hrt_months"], trainingMonths=state["training_months"]))
+        contributions=explain(model,first63,(prediction,valid,elapsed,extra63),points,requested,trends,weights)
+        timing=kinetics.report(model,weights,weighted_quantile,baseline_h)
         diagnostics = model.diagnostics()
         model_visits = len(model.records)
         model_observations = sum(len(record["obs"]) for record in model.records)
-    return dict(points=points, origin=origin.isoformat(), inputVisits=len(visits),
+    return dict(contributions63=contributions,timing62=timing,points=points, origin=origin.isoformat(), inputVisits=len(visits),
                 modelVisits=model_visits, observations=model_observations, historyOnly=history_only,
                 compositionSupport=float(getattr(model,"support56",0.)), minimumMass=minimum_mass, ess=diagnostics["ESS"], trainingMonths=baseline_t,
-                trendSD={k:v.slope_sd for k,v in trends.items()},
-                trendTrust={k:v.reliability for k,v in trends.items()},
-                fittedTrends={key:trend.slope for key, trend in trends.items()},
+                prior61=model.prior61,errors61=error_info,individual61=ind.diagnostics(model,weights,weighted_quantile),
+                rates61={k:float(weighted_quantile(model.Z[:,v[0]]+.65*model.context62[1].get(k,(0.,0.))[0]*model.Z[:,184+v[0]-150],weights)[1]*v[3]) for k,v in model.rates61.items()},
                 progesteroneStart=progesterone_start if progesterone else None,
                 progesteroneVolumePct=100.*(prog_factor(points[-1]["hrtMonths"])/volume_anchor-1.) if progesterone else 0.,
                 referenceWeightUsed=params.get("reference_weight_kg", 72.3))

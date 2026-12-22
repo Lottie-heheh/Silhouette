@@ -14,3 +14,19 @@ silhouette-journal*.json
 *.key
 *.pem
 .openai/
+
+# Local builds and private data
+/dist/
+/release-*.html
+*.json
+!/src/offline-*.json
+!/src/vendor/runtime.json
+!/src/engine/model/*.json
+!/research/mechanisms63.json
+*.xlsx
+*.XPT
+*.tsv
+*.sqlite3
+*.db
+*.bak
+*.bundle

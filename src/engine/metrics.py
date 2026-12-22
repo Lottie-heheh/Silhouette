@@ -1,6 +1,7 @@
 """Public web metadata for the operators exposed by the V5.2 engine."""
 from anthropometry_v52 import Model  # Initializes observation operators from inherited modules.
 from anthropometry_v4 import SIGMA
+import individual
 
 GROUPS = {
     "Основные обхваты": {

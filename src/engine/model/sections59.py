@@ -12,6 +12,7 @@ SHAPE={"hip":("hip_breadth","buttock_depth"),"abdomen":("waist_breadth_navel","w
 # No integration over unobserved lengths and no addition of overlapping planes.
 class Sections:
     def __init__(self,m):
+        self.off=getattr(m,'off63',())
         self.prior={}
         h=m.height/1.788
         fat=np.log(np.maximum(m.F0,.1)/19.1/h)
@@ -54,7 +55,7 @@ class Sections:
                 frac=np.minimum(frac,.57)+.18*np.tanh(np.maximum(frac-.57,0.)/.18)
                 # Reduce transfer away from the actual measurement level.
                 # Preserve the old local prior on both amount and composition.
-                blend=.8*LEVEL[k]
+                blend=0. if 'abdomen_map' in self.off else .8*LEVEL[k]
                 legacy_vat={"waist":.15,"abdomen":.20,"waist_nhanes":.15}[k]
                 vis=blend*frac*vv/(s+vv)+(1-blend)*f*legacy_vat
                 f=blend*frac+(1-blend)*f
@@ -85,6 +86,7 @@ class Sections:
         # Apply half the observed slope to the scale change, preserving aspect at t=0.
         growth=np.sqrt(np.maximum(area/A,1.e-10))
         beta=FIT['hip' if k in ('hip','upper_hip') else 'abdomen'][1] if k in (*LEVEL,'hip','upper_hip') else 0.
+        if 'shape' in self.off:beta=0.
         aspect=r*growth**(.5*beta)
         depth=np.sqrt(np.maximum(4*area/(np.pi*aspect),1.e-10))
         breadth=aspect*depth

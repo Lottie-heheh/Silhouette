@@ -974,7 +974,7 @@ const blank = () => ({
   visitFields: [],
   savedScenarios: [],
   scenario: {horizon:12, weightMode:"stable", targetWeight:"", continueHrt:true, continueTraining:false,
-    spatial:"", tapeMode:"trend", band:"latent", futureFocus:"inherit", trainingRate:0, trainingSchedule:[], weightSchedule:[],
+    familyShift:0, spatial:"", tapeMode:"trend", band:"latent", futureFocus:"inherit", trainingRate:0, trainingSchedule:[], weightSchedule:[],
     progesterone:false, progesteronePct:16.5, progesteroneStartMonth:18, progesteroneBasis:"year"},
 });
 const demo = () => ({
@@ -994,6 +994,7 @@ function scenarioFrom(input = {}) {
     if (typeof value === typeof scenario[key] || key === "targetWeight" && typeof value === "number") scenario[key] = value;
   }
   // Earlier journals stored zero even for plans where this option had never been used.
+  if(![-1,-.5,0,.5,1].includes(scenario.familyShift)) scenario.familyShift=0;
   const old=!Object.hasOwn(input,"progesteroneStartMonth");
   if(old && !input.progesterone && !input.progesteronePct) scenario.progesteronePct=16.5;
   if(!Number.isFinite(scenario.progesteroneStartMonth)||scenario.progesteroneStartMonth<0||scenario.progesteroneStartMonth>732) scenario.progesteroneStartMonth=18;
@@ -1050,6 +1051,17 @@ function validate(data, metadata) {
     for (const k of ["height", "hrtMonths", "trainingMonths"]) {
       if (Number.isFinite(visit[k])) copy[k] = visit[k];
     }
+    if(visit.repeats!=null){
+      const repeats={};
+      for(const [k,r] of Object.entries(visit.repeats)){
+        if(!Object.hasOwn(copy.obs,k)||!["cm","см"].includes(metadata[k]?.unit)||
+           !Array.isArray(r)||r.length<2||r.length>30||!r.every(x=>Number.isFinite(x)&&Math.abs(x)<=10000&&(k==="breast_difference"||x>0))||
+           Math.abs(r.reduce((a,b)=>a+b,0)/r.length-copy.obs[k])>.0001)
+          throw Error(englishRelease?"Check repeated measurements.":"Проверь повторы измерений.");
+        repeats[k]=r;
+      }
+      copy.repeats=repeats;
+    }
     copy.fields = visitFieldsFrom(visit.fields, metadata);
     copy.sigma = Object.fromEntries(Object.entries(visit.sigma ?? {}).filter(([k,val]) => metadata[k]?.sigma && Number.isFinite(val) && val > 0));
     v.visits.push(copy);
@@ -1076,7 +1088,7 @@ function exportData(data) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-const guide = "\u003cdiv class=\"hero\">\u003cdiv>\u003ch1>Руководство\u003c/h1>\u003cp>Как записать первые мерки, сравнить планы и понять, откуда взялись цифры.\u003c/p>\u003c/div>\u003c/div>\n\u003cdiv class=\"prose reader\">\n\u003csection class=\"card\">\u003ch2>С чего начать\u003c/h2>\n\u003col class=\"steps\">\n\u003cli>\u003ca href=\"#profile\">Личные данные и планы\u003c/a>\u003cp>Укажи рост и возраст на исходную дату. Выбери дату не позже начала ГТ и первой анкеты. Если до ГТ ты не взвешивалась, оставь исходный вес пустым. Сохрани профиль.\u003c/p>\u003c/li>\n\u003cli>\u003ca href=\"#journal\">Анкеты\u003c/a>\u003cp>Для первой анкеты достаточно даты и веса. Если есть сантиметровая лента, добавь талию, бёдра, обхват груди и под грудью. Остальные поля можно заполнить позже. Для каждого нового замера создавай отдельную анкету.\u003c/p>\u003c/li>\n\u003cli>\u003ca href=\"#forecast\">Прогнозы\u003c/a>\u003cp>Выбери показатель и срок. Для начала оставь вес постоянным. Сохрани этот сценарий, затем измени один параметр, например план тренировок. Сравни результаты на одну дату.\u003c/p>\u003c/li>\n\u003c/ol>\n\u003cp class=\"reader-note\">\u003cstrong>Уже есть журнал из прошлой версии?\u003c/strong> Открой «Данные и копии» в прежнем файле, скачай JSON и загрузи его в новом. Сначала сохрани и текущий журнал, если в нём уже есть нужные записи.\u003c/p>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Как измерять себя\u003c/h2>\n\u003cp>Лучше повторять несколько мерок одинаковым способом, чем каждый раз измерять всё по-разному. Держи ленту ровно, не вдавливай её в кожу. Записывай сантиметры и килограммы.\u003c/p>\n\u003cdetails>\u003csummary>Где провести ленту\u003c/summary>\n\u003cp>\u003cstrong>Талия.\u003c/strong> Измеряй самое узкое место туловища. Живот на уровне пупка и талия у гребня подвздошной кости записываются отдельно. Если раньше ты измеряла живот у пупка, продолжай вести именно этот ряд.\u003c/p>\n\u003cp>\u003cstrong>Бёдра.\u003c/strong> Проведи ленту по самым выступающим точкам ягодиц. Для верхней части таза есть отдельное поле.\u003c/p>\n\u003cp>\u003cstrong>Грудь.\u003c/strong> Измерь обхват по выступающим точкам груди и прямо под ней в одной позе. Старайся каждый раз измерять на одинаковой фазе дыхания.\u003c/p>\n\u003cp>\u003cstrong>Плечи.\u003c/strong> Для обхвата обведи ленту вокруг корпуса и обеих рук на уровне дельтовидных мышц. Для ширины измерь прямое расстояние между их внешними краями.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Если мерка пропущена или кажется странной\u003c/summary>\n\u003cp>Пропуск оставляй пустым. Ноль и скопированная вчерашняя цифра попадут в расчёт как новые данные, если пройдут проверку. Показатели DXA добавляй из отчёта обследования, сверяя область и единицы.\u003c/p>\n\u003cp>Если обхват внезапно изменился на несколько сантиметров, проверь положение ленты и повтори замер. Можно указать погрешность отдельной мерки. Чем она больше, тем меньше модель полагается на эту цифру.\u003c/p>\u003c/details>\u003c/section>\n\u003csection class=\"card\" id=\"guide-model\">\u003cdetails>\u003csummary>Как работает модель\u003c/summary>\n\u003cp>Представь, что через год ты хочешь весить столько же, сколько сейчас. В «Прогнозах» линия веса идёт горизонтально, а талия и бёдра меняются. Откуда взялись новые сантиметры?\u003c/p>\n\u003col class=\"steps\">\n\u003cli>\u003cstrong>Сначала «Силуэт» подбирает варианты телосложения\u003c/strong>\u003cp>При одном росте и весе можно иметь разную ширину таза, разное количество мышц и жира. Программа берёт связи между мерками из больших исследований и подбирает много вариантов, которые могли бы тебе подойти. Если ты добавишь обхват бёдер, большее значение получат варианты, где он близок к твоему. Так одна мерка уточняет и другие, связанные с ней.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>Затем разбирается, из чего складывается вес\u003c/strong>\u003cp>Представь, что при весе 75 кг жировая масса выросла с 15 до 17 кг. Чтобы вес остался прежним, безжировая масса должна уменьшиться с 60 до 58 кг. В неё входят мышцы, вода, кости и другие ткани. Из этих чисел нельзя заключить, что ты потеряла ровно 2 кг мышц.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>Дальше важно, где именно меняются ткани\u003c/strong>\u003cp>В разделе «Жир» можно увидеть, как модель распределила общую жировую массу между семью областями. Отдельно учитываются верх туловища, подкожный жир живота, жир вокруг внутренних органов, область ягодиц и таза, остальная часть ног, руки и прочие области. Мышцы рассчитываются по шести областям. Во время ГТ у каждой из них свой темп изменений. Если ты выбрала тренировки с акцентом на низ, сильнее меняется прогноз мышц ягодиц и ног.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>Как из килограммов получаются сантиметры\u003c/strong>\u003cp>Представь, что смотришь сверху на контур тела там, где лежит сантиметровая лента. Внутри контура есть место для мышц, жира и остальных тканей. Модель оценивает их площади, ширину и глубину тела на этом уровне. Чем более вытянут контур, тем длиннее может оказаться лента при той же площади. Поэтому одной формулы «килограмм жира равен стольким-то сантиметрам» нет.\u003c/p>\u003cp>Если в области бёдер стало больше жира и немного меньше мышц, лента может показать почти прежнее число. При этом талия может уменьшиться. Площади в группе «Сечения» помогают увидеть, за счёт чего получился такой прогноз.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>Наконец, модель сверяется с реальными замерами\u003c/strong>\u003cp>Для части обхватов расчёт по форме тела сравнивается с изменениями, которые наблюдали в исследованиях. Затем учитывается твой журнал. Допустим, за три месяца талия уменьшилась на 2 см, из которых вес, ГТ и тренировки уже объясняют 1,5 см. Для личного тренда остаётся разница в 0,5 см. Модель ненадолго учитывает часть этой разницы. Так она избегает повторного учёта одних и тех же изменений.\u003c/p>\u003c/li>\n\u003c/ol>\n\u003cp>\u003cstrong>Что ты видишь на графике.\u003c/strong> Программа повторяет этот расчёт для разных дат и вариантов телосложения. Линия соединяет медианы отдельного показателя. У талии и бёдер в середине распределения могут оказаться разные варианты тела. Поэтому цифры на экране описывают наиболее типичные значения каждого показателя по отдельности.\u003c/p>\n\u003cp class=\"reader-note\">\u003cstrong>Попробуй на своём плане.\u003c/strong> Оставь вес постоянным, выбери срок 12 месяцев и посмотри на обхват бёдер. Не меняя план и срок, открой «Жир», затем «Мышцы» и выбери ягодично-тазовую область. В «Сечениях» сравни площади жира и мышц на уровне бёдер. Так ты увидишь, почему изменилась линия обхвата. Все эти величины — оценки модели, если ты их не измеряла.\u003c/p>\n\u003cp>\u003ca href=\"#forecast\">Перейти к прогнозам\u003c/a> · \u003ca href=\"#sources\">Открыть исследования и проверки\u003c/a>\u003c/p>\n\u003c/details>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Как читать график\u003c/h2>\n\u003cp>Точки замеров показывают то, что ты записала. Центральная линия прогноза показывает медиану. По обе стороны от неё остаётся по половине расчётных вариантов.\u003c/p>\n\u003cp>\u003cstrong>Полоса P5–P95\u003c/strong> охватывает центральные 90% вариантов модели. «Оценка параметра» показывает разброс возможных значений, а «Будущий замер» учитывает ещё и погрешность измерения. Реальные замеры могут выходить за полосу чаще, чем ожидается.\u003c/p>\n\u003cp class=\"reader-note\">\u003cstrong>Проверь на себе.\u003c/strong> Если есть три анкеты, выбери вторую началом прогноза и посмотри на дату третьей. Модель использует только записи до старта включительно. Сравни с третьим замером сначала при прежнем весе, затем подставь фактический вес. Так видно, какую часть расхождения объясняет план веса.\u003c/p>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Что можно менять в плане\u003c/h2>\n\u003cdetails open>\u003csummary>Вес и тренировки\u003c/summary>\u003cp>Можно оставить вес стартовой анкеты, задать конечный вес, расставить точки по месяцам или выбрать условную траекторию модели. Между заданными точками вес меняется равномерно, после последней остаётся на её уровне.\u003c/p>\n\u003cp>Темп тренировок задаёт, как быстро накапливается стаж. За полгода при темпе 0,5 прибавятся три условных месяца. При нуле прирост от новых тренировок останавливается. Потерю мышц за время перерыва модель отдельно не рассчитывает. Акцент на низ тела влияет на рост мышц в разных областях.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Гормональная терапия и грудь\u003c/summary>\u003cp>Введи дату начала ГТ или накопленные месяцы в анкетах. Ускорение перераспределения жира заложено примерно к третьему месяцу с разбросом по времени. Это допущение для сценариев. По ленте нельзя точно определить дату начала изменений.\u003c/p>\n\u003cp>Объём груди и разница обхватов описывают разные вещи. При изменении веса модель обычно сдвигает оба обхвата примерно одинаково. Разница может почти не меняться, даже если изменился объём.\u003c/p>\n\u003cp>\u003cstrong>Прогестерон.\u003c/strong> В «Личных данных и планах» включи сценарий и укажи, сколько месяцев ГТ пройдёт до старта. Например, если ты на ГТ 9 месяцев и выбрала 12, прибавка начнёт появляться примерно через три месяца. Число 18 оставлено как исходная настройка. Это не рекомендация по срокам.\u003c/p>\n\u003cp>Во вкладке «Дискуссионно» можно изменить прибавку к объёму одной груди. По умолчанию за первый год сценария она постепенно достигает 16,5% относительно расчёта без этой поправки. Например, если через год модель без прогестерона показывает 200 мл на одну грудь, этот вариант даст 233 мл. На следующий год те же 16,5% повторно не начисляются. Обхват меняется иначе, потому что лента проходит и вокруг грудной клетки.\u003c/p>\n\u003cp>Если ты уже начала раньше, модель учитывает прошедшее время. Для объёма и обхвата она отдельно проверяет дату последнего замера, чтобы не прибавить уже отражённый в нём эффект второй раз. При отсутствии таких замеров оценка на старте прогноза может измениться. Сценарий не меняет общий вес и не перераспределяет жир по всему телу.\u003c/p>\n\u003cp>Прибавка основана на предварительных групповых данных. Форма кривой и сохранение эффекта после года — допущения. Полоса на графике не показывает, насколько неопределён сам процент. Для сравнения сохрани два плана с одинаковым весом и тренировками, один с прибавкой 0%, второй с 16,5%. В прежних планах со своей прибавкой к плато можно оставить старый расчёт или выбрать «Вернуть 16,5% за год».\u003c/p>\u003c/details>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Подробности расчёта\u003c/h2>\n\u003cdetails>\u003csummary>Почему больше жира не всегда означает больший обхват\u003c/summary>\u003cp>Общий вес складывается из жировой и безжировой массы. Модель распределяет жир и мышцы по областям тела. На выбранном уровне она оценивает, сколько места занимают жир, мышцы и остальные ткани с полостями. Прибавку подкожного жира может частично компенсировать уменьшение мышц. На длину контура влияет и форма.\u003c/p>\n\u003cp>В группе «Сечения» площади показаны в см². Это расчётные срезы на семи уровнях, от плеч до бёдер. Складывать их для получения массы нельзя. Под грудью срез проходит ниже молочных желёз. Для плеч и верха таза данных особенно мало.\u003c/p>\n\u003cp>В дополнительных параметрах можно проверить другое распределение жира по высоте туловища. Даже профиль без сдвига использует отдельный расчёт. Для обычного прогноза оставь основную модель.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Четыре способа прогноза обхватов\u003c/summary>\u003cul>\n\u003cli>\u003cstrong>Продолжить траекторию замеров.\u003c/strong> Начать с твоей мерки и ненадолго учесть личный тренд сверх расчётного изменения.\u003c/li>\n\u003cli>\u003cstrong>Структурная модель.\u003c/strong> Посмотреть, какие обхваты следуют из расчётного строения тела. На старте возможна разница с лентой.\u003c/li>\n\u003cli>\u003cstrong>Последняя мерка + эффект веса.\u003c/strong> Проверить только весовую поправку для поддерживаемых обхватов.\u003c/li>\n\u003cli>\u003cstrong>Последняя мерка + полный эффект.\u003c/strong> Применить расчётное изменение к последней мерке без продолжения личного тренда.\u003c/li>\u003c/ul>\n\u003cp>Для разных уровней туловища берётся последняя мерка именно этого уровня. Если её нет, остаётся оценка модели.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Как понимать score\u003c/summary>\u003cp>По умолчанию \u003ca href=\"#score\">score\u003c/a> усредняет четыре индекса пропорций. На шкале ANSUR I средние значения мужской и женской групп равны −1 и +1. Значение выше +1 возможно. Прежняя шкала 5.4 доступна отдельно.\u003c/p>\u003cp>Рост индекса означает сдвиг в сторону пропорций женской группы по выбранной формуле. Посмотри, какие мерки его изменили. Например, талия может вырасти, а отношение талии к бёдрам уменьшиться. Score не измеряет привлекательность, идентичность или успех терапии.\u003c/p>\u003c/details>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Границы прогноза и приватность\u003c/h2>\n\u003cp>Модель разработана для взрослых после андрогенного пубертата, прежде всего для сценариев феминизирующей ГТ. Исходные пределы расчёта составляют 18–70 лет, 130–220 см и ИМТ 16–45. Точность внутри этих границ неодинакова. \u003ca href=\"#sources\">Посмотреть проверки и источники\u003c/a>.\u003c/p>\n\u003cp>После загрузки страницы все расчёты выполняются на устройстве. Журнал хранится в браузере и может стать недоступным после очистки данных, смены браузера или адреса сайта. При открытии локального файла его переименование тоже может повлиять на доступ. Сохрани резервную копию. JSON содержит твои данные в открытом виде.\u003c/p>\u003c/section>\u003c/div>\n";
+const guide = "@@guide-ru@@";
 const escape = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function referenceLink(item) {
   return `<a href="${escape(item.url)}" target="_blank" rel="noopener noreferrer">${escape(item.title)} ↗</a>`;
@@ -1087,8 +1099,8 @@ function renderSources(data) {
   const link=([title,url])=>referenceLink({title,url});
   const [report,...archive]=data.docs;
   return `<section class="card reader">
-  <h2>${pick("Как проверяли 6.0","How version 6.0 was tested")}</h2>
-  <p>${pick("В 21 журнале по двум анкетам предсказывали третью через три месяца. При постоянном плане веса средняя абсолютная ошибка составила 2,06 см для талии и 2,15 см для бёдер. Это средние по группе. Для одного человека ошибка может быть больше.","In 21 journals, the first two entries were used to predict the third three months later. With weight held constant, the mean absolute error was 2.06 cm for waist and 2.15 cm for hips. Individual errors can be larger.")}</p>
+  <h2>${pick("Как проверяли 6.3","How version 6.3 was tested")}</h2>
+  <p>${pick("Проверили 13 механизмов в трёх планах и отдельно сравнили вклад тканей, групповой калибровки и журнала. По 21 участнице средняя абсолютная ошибка на три месяца при неизменном весе составила 2,10 см для талии и 2,24 см для бёдер. Для бёдер повтор последней мерки дал меньшую среднюю ошибку.","We tested 13 mechanisms under three plans and compared tissue, group and journal effects. Across 21 participants, three-month mean absolute errors at constant planned weight were 2.10 cm for waist and 2.24 cm for hips. Repeating the last hip measurement gave a lower mean error.")}</p>
   <p>${link(report)}</p>
   <details><summary>${pick("Отчёты прошлых версий, данные и лицензии","Earlier reports, data and licences")}</summary>
   <p class="hint">${pick("Документы открываются без сети и сохранены на языке оригинала.","These documents open offline in their original languages. Earlier research reports are in Russian.")}</p>
@@ -1172,7 +1184,9 @@ function metricOptions(include) {
     `<optgroup label="${acc(group)}">${entries.map(([key,label]) =>
       `<option value="${key}" ${metric === key && page === "forecast" ? "selected" : ""}>${acc(label)}</option>`).join("")}</optgroup>`).join("");
 }
+let checkTask62;
 function route() {
+  checkTask62?.abort();checkTask62=null;
   const [next, selectedDate, method] = location.hash.slice(1).split("/");
   page = Object.hasOwn(pages, next) ? next : "forecast";
   request?.abort(); requestToken++; chart?.destroy(); chart = null;
@@ -1364,7 +1378,10 @@ function renderForecastSettings() {
   </section>
   <details class="advanced"><summary>Дополнительные параметры расчёта</summary>
     <form class="form" id="model-settings">
-      ${select("tapeMode","Прогноз обхватов",s.tapeMode,[["trend","Продолжить траекторию замеров"],["structural","Структурная модель"],["weight","Последняя мерка + эффект веса"],["full","Последняя мерка + полный эффект"]])}
+      ${select("familyShift",pick("Семейный сценарий роста груди · эксперимент","Family scenario for breast development · experimental"),String(s.familyShift??0),
+        [["0",pick("Без поправки","Off")],["-0.5",pick("Ниже среднего · −0,5 SD","Below average · −0.5 SD")],["0.5",pick("Выше среднего · +0,5 SD","Above average · +0.5 SD")],["-1",pick("Ниже среднего · −1 SD","Below average · −1 SD")],["1",pick("Выше среднего · +1 SD","Above average · +1 SD")]])}
+      <small class="hint">${pick("Сдвиг исходного распределения на выбранную долю стандартного отклонения. Связь с мерками родственниц не установлена. Для основного прогноза оставь без поправки.","Shifts the prior by the chosen fraction of a standard deviation. The link to relatives’ measurements is unknown. Leave off for the main forecast.")}</small>
+      ${select("tapeMode","Прогноз обхватов",s.tapeMode,[["trend","Продолжить траекторию замеров"],["mechanistic","Ткани и геометрия без поправок к меркам"],["structural","Ткани и геометрия с групповой поправкой"],["weight","Последняя мерка + эффект веса"],["full","Последняя мерка + полный эффект"]])}
       ${select("band","Интервал на графике",s.band,[["latent","Оценка параметра"],["measurement","Будущий замер (по журналу)"]])}
       ${select("spatial","Пространственная геометрия",s.spatial,[["","Основная модель"],["neutral","Профиль без сдвига"],["sat_lower","Подкожный жир ниже"],["vat_upper","Висцеральный жир выше"],["counterflow","Разнонаправленный сдвиг"],["reverse","Обратный сценарий"]])}
     </form></details>`;
@@ -1377,7 +1394,7 @@ function setupForecastSettings() {
   const form = main.querySelector("#model-settings");
   form.onchange = () => {
     const {tapeMode, band, spatial} = form.elements;
-    Object.assign(data.scenario, {tapeMode:tapeMode.value, band:band.value, spatial:spatial.value});
+    Object.assign(data.scenario, {familyShift:Number(form.elements.familyShift.value),tapeMode:tapeMode.value, band:band.value, spatial:spatial.value});
     if (!data.scenario.spatial && meta[metric].group === "Пространственная модель") metric = "waist";
     persist(); renderForecast();
   };
@@ -1463,6 +1480,12 @@ function renderForecast(){
       <span id="held-label" hidden><i style="background:#a7e4c4"></i><b id="held-text"></b></span>
       <a id="open-score"></a></div>
     <p class="hint" id="index-hint"></p>
+    <details id="structure63" hidden><summary>${pick("Из чего складывается изменение","What drives the change")}</summary><div id="parts63"></div></details>
+    <details class="personal61" id="timing-box62" hidden><summary>${pick("Грудь · когда замедляется рост","Breasts · when growth slows")}</summary><div id="timing62"></div></details>
+    <details class="personal61"><summary>${pick("Как журнал повлиял на прогноз","How the journal informed the forecast")}</summary><div id="personal61"></div></details>
+    <details class="personal61" id="check62" hidden><summary>${pick("Проверка по прошлым замерам","Test against past measurements")}</summary>
+    <p class="hint">${pick("До 13 последних дат выбранной мерки. Для каждой точки прогноз строится только по известным тогда меркам. Вес остаётся постоянным, ГАНТ продолжается, новые тренировки и прогестерон отключены. Режимы тканей проверяются по изменению от последней мерки. Для остальных режимов проверяется продолжение траектории замеров. База сравнения — последняя мерка.","Up to 13 recent dates for this metric. At each origin only earlier and current readings are used. Weight stays constant, GAHT continues, new training and progesterone are off. Tissue modes use the change since the last reading. Other modes test the measurement trend. The baseline repeats the last value.")}</p>
+    <button id="check-run62" type="button"></button><div id="check-result62" role="status"></div></details>
     <p id="forecast-status" class="status-line" role="status"></p>
     <details><summary>Значения по датам</summary><div id="quantile-table" class="table-wrap"></div></details>
     </section>
@@ -1524,6 +1547,138 @@ function forecastChart() {
             {label:"Прогноз", color:"#cfb1ff", points:trace},
             ...(FORECAST_INDICES[metric]&&result?.held?[{label:"При стартовом весе",color:"#a7e4c4",points:result.held.points.map(p=>({date:p.date,mid:p.values[metric]?.[1]}))}]:[])]};
 }
+async function evaluate62(source,series,key,signal,notify,run){
+  const events=series.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-13);
+  const errors=[];
+  for(let i=0;i<events.length-1;i++){
+    if(signal.aborted)return [];
+    const start=events[i],days=v=>(Date.parse(v.date)-Date.parse(start.date))/86400000;
+    const month=v=>days(v)*12/365.2425;
+    const future=events.slice(i+1).filter(v=>month(v)<=60);
+    if(!future.length)continue;
+    notify(i+1,events.length-1);
+    // Dates only. No weights, repeats, values or options from held-out visits.
+    const input={profile:{...source.profile,forecastOrigin:""},visits:source.visits.filter(v=>v.date<=start.date),
+      scenario:{...source.scenario,horizon:Math.max(1,Math.ceil(month(future.at(-1)))),weightMode:"stable",
+      weightSchedule:[],continueHrt:true,progesterone:false,trainingRate:0,continueTraining:false,
+      tapeMode:["mechanistic","structural"].includes(source.scenario.tapeMode)?source.scenario.tapeMode:"trend",trainingSchedule:future.map(v=>({month:month(v),rate:0}))}};
+    const r=await run(input,signal,[key]);
+    for(const v of future){
+      let pred=r.points.find(p=>p.date===v.date)?.values[key]?.[1];
+      if(input.scenario.tapeMode!=="trend"&&Number.isFinite(pred)){
+        const level=r.points[0]?.values[key]?.[1];
+        if(!Number.isFinite(level))continue;
+        pred+=start.mid-level;
+      }
+      if(Number.isFinite(pred))errors.push({days:days(v),error:pred-v.mid,baseline:start.mid-v.mid,next:v===future[0]});
+    }
+  }
+  return errors;
+}
+function setupCheck62(el){
+  const section=el("check62"),btn=el("check-run62"),out=el("check-result62");
+  const values=actual(metric);
+  section.hidden=!!FORECAST_INDICES[metric]||values.length<2||metric==="weight_kg"||metric==="height_cm"||!result;
+  if(section._key===metric&&section._model===result)return;
+  checkTask62?.abort();checkTask62=null;
+  section._key=metric;section._model=result;
+  const title=pick("Проверить","Check")+" · "+meta[metric].label;
+  btn.textContent=title;out.textContent="";
+  btn.onclick=async()=>{
+    if(checkTask62){checkTask62.abort();checkTask62=null;btn.textContent=title;out.textContent="";return;}
+    const task=checkTask62=new AbortController(),key=metric;
+    btn.textContent=pick("Остановить","Stop");
+    const notify=(n,total)=>{out.textContent=pick("Пересчёт по датам","Replaying dates")+" · "+n+" / "+total;};
+    try{
+      const err=await evaluate62(data,values,key,task.signal,notify,calculate);
+      if(task.signal.aborted)return;
+      if(!err.length){out.textContent=pick("Нет доступных пар дат в пределах пяти лет.","No eligible pairs within five years.");return;}
+      const groups=[[pick("Следующая мерка","Next reading"),r=>r.next],[pick("До 30 дней","Under 30 days"),r=>r.days<30],
+        [pick("30–89 дней","30–89 days"),r=>r.days>=30&&r.days<90],[pick("От 90 дней","90+ days"),r=>r.days>=90],
+        [pick("Все пары","All pairs"),()=>true]];
+      const rows=groups.map(([label,filter])=>{
+        const a=err.filter(filter);
+        if(!a.length)return "";
+        const avg=f=>fmt(a.reduce((s,r)=>s+f(r),0)/a.length,key==="wh_ratio"?3:2);
+        return "<tr><td>"+label+"</td><td>"+a.length+"</td><td>"+avg(r=>Math.abs(r.error))+"</td><td>"+avg(r=>Math.abs(r.baseline))+"</td><td>"+avg(r=>r.error)+"</td></tr>";
+      }).join("");
+      out.innerHTML='<div class="table-wrap"><table><thead><tr>'+[pick("Горизонт","Horizon"),"N",pick("Модель","Model"),pick("Последняя мерка","Last value"),pick("Смещение","Bias")].map(x=>"<th>"+x+"</th>").join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div><p class="hint">'+
+       pick("Средняя абсолютная ошибка","Mean absolute error")+" · "+acc(fmtUnits(key))+". "+pick("Меньше — точнее. Отрицательное смещение означает занижение. Пары дат пересекаются. Сроки за пределами журнала здесь не проверяются.","Lower is better. Negative bias indicates underprediction. Pairs overlap. Horizons beyond the journal have not been tested.")+"</p>";
+    }catch(e){if(!task.signal.aborted)out.textContent=e.message;}
+    finally{if(checkTask62===task){checkTask62=null;btn.textContent=title;}}
+  };
+}
+function renderTissues63(v,key){
+  const names={
+    fatAmount:pick("Общее изменение жира","Overall fat change"),
+    allocation:pick("Распределение жира и профиль сечения","Fat distribution and section profile"),
+    muscle:pick("Мышцы в сечении","Muscle in section"),
+    other:pick("Остальные ткани","Other tissues"),
+    shape:pick("Изменение формы сечения","Section shape"),
+    underbust:pick("Обхват под грудью","Underbust"),
+    tape:pick("Базовый рост разницы обхватов","Baseline difference growth"),
+    projection:pick("Проекция прироста объёма","Projection of volume gain"),
+    fatGeometry:pick("Влияние регионального жира на разницу","Regional fat effect on difference"),
+    localFat:pick("Жировая часть объёма","Fat volume"),
+    nonfat:pick("Нежировая часть объёма","Nonfat volume"),
+    weight:pick("Разделение изменения веса","Weight partition"),
+    system:pick("Системная рекомпозиция","Systemic recomposition"),
+    training:pick("Тренировки","Training"),
+    remaining:pick("Изменения без прямой прибавки от тренировок","Change excluding direct training gain"),
+    age:pick("Возрастной компонент","Age component"),
+    localGeometry:pick("Геометрия и местные ткани","Geometry and local tissues"),
+    calibration:pick("Групповая поправка к обхвату","Group tape correction"),
+    journal:pick("Временная динамика и чувствительность к весу","Temporary trend and weight response"),
+    scenario:pick("Сценарий прогестерона","Progesterone scenario"),
+    alignment:pick("Привязка мерок и переход к медиане","Anchoring and conversion to median")
+  };
+  const n=x=>(x>0?"+":"")+fmt(x,Math.abs(x)<.1?3:2);
+  const items=Object.entries(v.terms).filter(([k,x])=>Math.abs(x)>=.0005);
+  const maximum=Math.max(.001,...items.map(([,x])=>Math.abs(x)));
+  const u=acc(fmtUnits(key));
+  const rows=items.map(([k,x])=>{
+    const len=49*Math.abs(x)/maximum;
+    const style="width:"+len+"%;left:"+(x<0?50-len:50)+"%;background:"+(x<0?"#c9a6ff":"#82dfc4");
+    return '<div class="component63"><span>'+names[k]+'</span><span class="meter63" aria-hidden="true"><i style="'+style+'"></i></span><b>'+n(x)+'</b></div>';
+  }).join("");
+  const reversed=v.structure*v.total<0&&Math.abs(v.total)>.005&&Math.abs(v.structure)>.005;
+  return '<p><b>'+acc(meta[key].label)+'</b> · '+pick("от начала до конца прогноза","from forecast origin to end")+' · '+u+'</p>'+
+    (rows||'<p>'+pick("Заметных изменений нет.","No appreciable change.")+'</p>')+
+    '<p class="totals63">'+pick("По тканям и геометрии","Tissue and geometry model")+' <b>'+n(v.structure)+' '+u+'</b> · '+pick("На графике","Chart")+' <b>'+n(v.total)+' '+u+'</b></p>'+
+    (reversed?'<p>'+pick("После поправок направление изменения меняется. Проверь допущения и сравни с режимом без поправок к меркам.","Adjustments reverse the direction. Check the assumptions and compare with the mode without tape corrections.")+'</p>':'')+
+    '<p class="hint">'+pick("Вклады усреднены по общим допустимым траекториям. Журнал также уточняет сами параметры тканей. Привязка учитывает стартовые мерки, выбранный режим и разницу между средними и медианами. Это разложение расчёта. Оно не устанавливает биологическую причину.","Contributions are averaged over jointly valid trajectories. The journal also informs tissue parameters. Alignment accounts for starting readings, the selected mode and differences between means and medians. This accounting cannot establish biological causation.")+'</p>';
+}
+function renderTiming62(t){
+  if(!t?.difference)return "";
+  const month=pick("мес.","mo"), unit=pick("см","cm"), volume=pick("мл","mL");
+  const val=(a,n=1)=>'<b>'+fmt(a[1],n)+'</b> <small>('+fmt(a[0],n)+'–'+fmt(a[2],n)+')</small>';
+  const items=[
+    ["peak",pick("Пик скорости","Peak rate")],
+    ["t50",pick("50% прироста","50% of gain")],
+    ["halfSpeed",pick("Скорость упала до половины пиковой","Rate down to half of peak")],
+    ["t90",pick("90% прироста · условное плато","90% of gain · near plateau")]];
+  const rows=items.map(([key,label])=>'<tr><td>'+label+'</td><td>'+val(t.difference[key])+'</td><td>'+val(t.volume[key])+'</td></tr>').join("");
+  const chart=(key,label,col)=>{
+    const a=t[key], points=a.path, x=i=>36+i*356/(points.length-1),y=z=>129-113*z;
+    const line=j=>points.map((r,i)=>x(i).toFixed(2)+','+y(r[j]).toFixed(2));
+    const text=pick("Доля модельного прироста","Share of modelled gain");
+    const tick=[0,6,12,18,24].map(m=>'<text x="'+x(m*2)+'" y="146" text-anchor="middle">'+m+'</text>').join('');
+    const grid=[0,50,90].map(z=>'<text x="29" y="'+(y(z/100)+4)+'" text-anchor="end">'+z+'%</text><path d="M36 '+y(z/100)+'h356" stroke="currentColor" opacity=".23" stroke-dasharray="3 4"/>').join('');
+    const now=t.hrt>24?'':'<path d="M'+x(t.hrt*2)+' 14V129" stroke="currentColor" stroke-dasharray="3 3"/>';
+    return '<div><strong style="color:'+col+'">'+label+'</strong><svg viewBox="0 0 405 155" width="100%" role="img" aria-label="'+label+' · '+text+'" style="display:block;font:12px system-ui;fill:currentColor">'+grid+tick+
+      '<polygon points="'+line(0).concat(line(2).reverse()).join(' ')+'" fill="'+col+'" opacity=".14"/>'+
+      '<polyline points="'+line(1).join(' ')+'" fill="none" stroke="'+col+'" stroke-width="2.6"/>'+now+'</svg>'+
+      '<div class="hint">'+pick("Остаток базовой кривой","Remaining baseline gain")+' · '+val(a.remaining)+' '+(key==='difference'?unit:volume)+'<br>'+
+      pick("Темп на старте прогноза","Rate at forecast origin")+' · '+val(a.rate,2)+' '+(key==='difference'?unit:volume)+'/'+month+'</div></div>';
+  };
+  const diff=pick("Разница обхватов","Bust minus underbust"), vol=pick("Объём одной груди","Volume per breast");
+  return '<p>'+pick("Месяцы от начала ГАНТ при её продолжении. Кривые показывают долю базового прироста. Линия — медиана, заливка и скобки — P5–P95 модели.","Months from the start of continued GAHT. Curves show the fraction of baseline gain. Lines show medians, shading and parentheses show model P5–P95.")+'</p>'+
+    '<p class="hint">'+pick("Старт прогноза","Forecast origin")+' · '+fmt(t.hrt,1)+' '+month+' · '+pick("Парных замеров или разниц","Pairs or differences")+' · '+t.pairs+' ('+fmt(t.span,1)+' '+month+') · '+pick("Замеров объёма","Volume readings")+' · '+t.volumes+'</p>'+
+    '<div class="curves62">'+chart("difference",diff,"#c9a6ff")+chart("volume",vol,"#82dfc4")+'</div>'+
+    '<div class="table-wrap"><table><thead><tr><th>'+pick("Срок от начала ГАНТ","Time from GAHT start")+', '+month+'</th><th>'+diff+'</th><th>'+vol+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<p class="hint">'+pick("В пике скорость начинает снижаться. Порог 90% — условный ориентир. Грудь может меняться и позже. Проекция объёма на разницу, вес, временные отклонения и сценарий прогестерона учитываются на основном графике отдельно.","Growth begins to slow at peak speed. The 90% threshold is a convention. Breast development can continue. The main chart also includes the volume projection, weight, temporary trends and the progesterone scenario.")+
+    (t.volumes?'':pick(" В журнале нет прямых измерений объёма. Его сроки в основном заданы групповой кривой."," No volume readings are available. Volume timing largely reflects group assumptions."))+'</p>';
+}
 function showForecast(){
   const el=id=>main.querySelector("#"+id);
   if(!el("forecast-stats"))return;
@@ -1538,6 +1693,41 @@ function showForecast(){
   const labels=[["На старте",number(first)],[`Через ${data.scenario.horizon} мес.`,number(last)],["Изменение",(delta>0?"+":"")+number(delta)]];
   el("forecast-stats").innerHTML=labels.map(([l,v])=>`<div class="stat"><small>${l}</small><strong>${v}</strong></div>`).join("");
   el("metric-title").textContent=meta[metric].label;
+  setupCheck62(el);
+  const parts=result?.contributions63?.[metric];
+  el("structure63").hidden=!parts;
+  el("parts63").innerHTML=parts?renderTissues63(parts,metric):"";
+  const box=el("timing-box62");
+  if(box){
+    const t=result?.timing62;
+    box.hidden=!(t?.difference && data.profile.hrtDate);
+    if(!box.hidden && box._source!==t){el("timing62").innerHTML=renderTiming62(t);box._source=t;}
+  }
+  const detail=el("personal61");
+  if(detail){
+    const err=result?.errors61?.[metric], param=result?.individual61||{};
+    const scale=pick("мес.","mo"), cm=pick("см","cm");
+    const rows=[
+      ["capacity",pick("Амплитуда базовой кривой без проекции объёма","Baseline difference amplitude before projection"),cm],
+      ["timescale",pick("Время достижения 63% прироста после начала роста","Time to 63% after onset"),scale],
+      ["onset",pick("Задержка роста разницы обхватов","Difference onset delay"),scale],
+      ["shape",pick("Форма кривой груди","Breast curve shape"),""],
+      ["volumeCapacity",pick("Прирост объёма одной груди до плато","Volume gain per breast at plateau"),pick("мл","mL")],
+      ["volumeTime",pick("Время до 63% прироста объёма после задержки","Time to 63% volume gain after delay"),scale],
+      ["fatTime",pick("Параметр времени изменения жировой массы","Fat response time parameter"),scale],
+      ["leanTime",pick("Параметр времени безжировой массы","Lean response time parameter"),scale],
+      ["trainingTime",pick("Временной масштаб тренировок","Training timescale"),scale]];
+    let note=err?pick("Последний замер","Latest reading")+" · "+acc(meta[metric].label)+" · σ "+fmt(err.used,2)+" "+cm+
+      (err.manual?pick(" (задана вручную)"," (manual)"):"")+"<br>"+pick("Повторов в этой анкете","Readings in this entry")+" · "+err.count+
+      " &nbsp; "+pick("Разброс повтора с учётом журнала","Pooled repeat SD")+" · "+fmt(err.repeat,2)+" "+cm+
+      "<br>"+pick("При одном замере в другой день","One reading on another day")+" · σ "+fmt(err.single,2)+" "+cm:"";
+    const velocity=result?.rates61?.[metric];
+    if(velocity!=null)note+="<br>"+pick("Временная скорость на последнюю дату","Temporary rate at last observation")+" · "+fmt(velocity,3)+" "+acc(meta[metric].unit)+"/"+scale;
+    detail.innerHTML=(note?"<p>"+note+"</p>":"")+
+      '<p class="hint">'+pick("Оценки скрытых параметров по всем доступным анкетам. Диапазон P5–P95 показывает неопределённость модели. Параметры, о которых мало данных, остаются близки к групповым. Потенциал включает уже прошедший рост.","Latent estimates from all available entries. P5–P95 reflects model uncertainty. Weakly observed traits remain close to the prior. Growth potential includes past growth.")+'</p>'+
+      '<div class="table-wrap"><table><thead><tr><th>'+pick("Параметр","Parameter")+'</th><th>'+pick('До журнала','Prior')+'</th><th>P50</th><th>P5–P95</th></tr></thead><tbody>'+
+      rows.filter(([k])=>param[k]).map(([k,label,u])=>`<tr><td>${label} ${u}</td><td>${fmt(result.prior61[k][1],2)}</td><td>${fmt(param[k][1],2)}</td><td>${fmt(param[k][0],2)} – ${fmt(param[k][2],2)}</td></tr>`).join("")+'</tbody></table></div>';
+  }
   el("interval-wrap").hidden=idx;
   el("adjust-wrap").hidden=!(metric==="mean4"||metric==="morph");
   el("observed-label").hidden=idx||!actual(metric).length;
@@ -1614,6 +1804,7 @@ function updateForecast() {
           (d<=0?"За выбранный срок прибавки ещё нет.":`Сценарная поправка к объёму одной груди на конец прогноза +${fmt(current.progesteroneVolumePct,2)}%. `+
           (current.points[0].hrtMonths>current.progesteroneStart?"Прошедшее время уже учтено.":"")));
       }
+      if(data.scenario.familyShift)parts.push(pick("Включён экспериментальный семейный сценарий.","Experimental family scenario enabled."));
       if (current.ess < 100) parts.push("Небольшое число подходящих траекторий: проверь мерки и их погрешности.");
       if (data.scenario.spatial) parts.push("Пространственный сценарий экспериментальный.");
       reportStatus(parts.join(" "));
@@ -1732,6 +1923,8 @@ function editVisit(old) {
   function observationField(k) {
     const m = meta[k];
     const label = m.label + (m.unit ? `, ${m.unit}` : "");
+    if(["см","cm"].includes(m.unit))return field("obs:"+k,label,starter.repeats?.[k]?.join(" ")??starter.obs[k],
+       'type="text" autocomplete="off" spellcheck="false"',m.tip);
     return field("obs:"+k,label,starter.obs[k],"type=\"number\" step=\"any\"" + (k === "breast_difference" ? "" : ' min="0.00001"'),m.tip);
   }
   modal(old ? "Анкета замеров" : "Новая анкета",
@@ -1741,6 +1934,7 @@ function editVisit(old) {
          ${field("date","Дата визита",starter.date,'type="date" required')}
          ${field("weight","Вес, кг",starter.weight,'type="number" step="any" min="20" max="350" required')}
        </div>
+       <p class="hint">${pick("В полях в сантиметрах можно записать одно число или до 30 повторов через пробел, например 85,1 85,4 85,2. В журнал попадут среднее и исходные значения.","For centimetres enter a single value or up to 30 readings separated by spaces, e.g. 85.1 85.4 85.2. The journal stores the mean and the raw readings.")}</p>
        <div class="fields">${common.map(observationField).join("")}</div>
        <fieldset><legend>Дополнительные поля</legend>
          <div class="fields" id="extra-fields">${[...enabled].map(extraField).join("")}</div>
@@ -1748,7 +1942,7 @@ function editVisit(old) {
            <label class="field check"><input type="checkbox" name="rememberFields"> Запомнить этот набор для новых анкет</label>`}
        </fieldset>
        <details><summary>Погрешности замеров</summary>
-         <p class="hint">Оставь пустым для масштаба ошибки модели. Поля появляются для заполненных мерок.</p><div class="fields" id="sigma-fields"></div>
+         <p class="hint">Оставь пустым для автоматической оценки. Подсказка даёт базовую σ одного замера. Введённая вручную σ относится ко всей сессии и имеет приоритет.</p><div class="fields" id="sigma-fields"></div>
        </details>
        <p id="draft-preview" class="hint" role="status"></p>
        <div class="actions">${viewOnly ? '<button type="button" id="own-from-visit" class="button primary">Создать мой журнал</button>' :
@@ -1802,7 +1996,7 @@ function editVisit(old) {
     container.querySelectorAll("input").forEach(i=>{ sigmas[i.name.slice(6)] = i.value; });
     container.dataset.keys = keys.join(",");
     container.innerHTML = keys.map(k=>field("sigma:"+k, meta[k].label, sigmas[k],
-      'type="number" min="0.00001" step="any"', `По умолчанию: ${fmt(meta[k].sigma,3)} ${meta[k].unit}`)).join("");
+      'type="number" min="0.00001" step="any"', `Базовая σ · ${fmt(meta[k].sigma,3)} ${meta[k].unit}`)).join("");
   }
   function draft() {
     const visit = {date:form.elements.date.value, weight:numberInput(form,"weight"), obs:{}, sigma:{}, fields:[...enabled]};
@@ -1811,7 +2005,18 @@ function editVisit(old) {
       if (n !== undefined) visit[key] = n;
     }
     for (const key of Object.keys(meta).filter(k=>meta[k].sigma)) {
-      const n = numberInput(form,"obs:"+key);
+      const entry=form.elements.namedItem("obs:"+key);
+      let n;
+      if(entry?.type==="text"){
+        if(!entry.value.trim())continue;
+        const raw=entry.value.trim().split(/[\s;]+/);
+        const series=raw.map(x=>Number(x.replace(",",".")));
+        if(raw.length>30||raw.some(x=>!/^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(x))||
+           series.some(x=>!Number.isFinite(x)||Math.abs(x)>10000||(key!=="breast_difference"&&x<=0)))
+          throw Error(meta[key].label+pick(" · проверь числа и раздели повторы пробелом."," · check the numbers and separate readings with spaces."));
+        n=series.reduce((a,b)=>a+b,0)/series.length;
+        if(series.length>1)(visit.repeats??={})[key]=series;
+      }else n=numberInput(form,"obs:"+key);
       if (n !== undefined) {
         visit.obs[key] = n;
         const sigmaField = form.elements.namedItem("sigma:"+key);
@@ -2691,7 +2896,7 @@ const blank = () => ({
   visitFields: [],
   savedScenarios: [],
   scenario: {horizon:12, weightMode:"stable", targetWeight:"", continueHrt:true, continueTraining:false,
-    spatial:"", tapeMode:"trend", band:"latent", futureFocus:"inherit", trainingRate:0, trainingSchedule:[], weightSchedule:[],
+    familyShift:0, spatial:"", tapeMode:"trend", band:"latent", futureFocus:"inherit", trainingRate:0, trainingSchedule:[], weightSchedule:[],
     progesterone:false, progesteronePct:16.5, progesteroneStartMonth:18, progesteroneBasis:"year"},
 });
 const demo = () => ({
@@ -2711,6 +2916,7 @@ function scenarioFrom(input = {}) {
     if (typeof value === typeof scenario[key] || key === "targetWeight" && typeof value === "number") scenario[key] = value;
   }
   // Earlier journals stored zero even for plans where this option had never been used.
+  if(![-1,-.5,0,.5,1].includes(scenario.familyShift)) scenario.familyShift=0;
   const old=!Object.hasOwn(input,"progesteroneStartMonth");
   if(old && !input.progesterone && !input.progesteronePct) scenario.progesteronePct=16.5;
   if(!Number.isFinite(scenario.progesteroneStartMonth)||scenario.progesteroneStartMonth<0||scenario.progesteroneStartMonth>732) scenario.progesteroneStartMonth=18;
@@ -2767,6 +2973,17 @@ function validate(data, metadata) {
     for (const k of ["height", "hrtMonths", "trainingMonths"]) {
       if (Number.isFinite(visit[k])) copy[k] = visit[k];
     }
+    if(visit.repeats!=null){
+      const repeats={};
+      for(const [k,r] of Object.entries(visit.repeats)){
+        if(!Object.hasOwn(copy.obs,k)||!["cm","см"].includes(metadata[k]?.unit)||
+           !Array.isArray(r)||r.length<2||r.length>30||!r.every(x=>Number.isFinite(x)&&Math.abs(x)<=10000&&(k==="breast_difference"||x>0))||
+           Math.abs(r.reduce((a,b)=>a+b,0)/r.length-copy.obs[k])>.0001)
+          throw Error(englishRelease?"Check repeated measurements.":"Проверь повторы измерений.");
+        repeats[k]=r;
+      }
+      copy.repeats=repeats;
+    }
     copy.fields = visitFieldsFrom(visit.fields, metadata);
     copy.sigma = Object.fromEntries(Object.entries(visit.sigma ?? {}).filter(([k,val]) => metadata[k]?.sigma && Number.isFinite(val) && val > 0));
     v.visits.push(copy);
@@ -2793,7 +3010,7 @@ function exportData(data) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-const guide = "\u003cdiv class=\"hero\">\u003cdiv>\u003ch1>Guide\u003c/h1>\u003cp>Take your first measurements, compare plans and see where the numbers come from.\u003c/p>\u003c/div>\u003c/div>\n\u003cdiv class=\"prose reader\">\n\u003csection class=\"card\">\u003ch2>Getting started\u003c/h2>\n\u003col class=\"steps\">\n\u003cli>\u003ca href=\"#profile\">Profile &amp; plans\u003c/a>\u003cp>Choose a reference date no later than the start of hormone therapy (HRT) and your first entry. Enter your height and age on that date. If you have no record of your weight before HRT, leave it blank. Save your profile.\u003c/p>\u003c/li>\n\u003cli>\u003ca href=\"#journal\">Measurements\u003c/a>\u003cp>Start with a date and weight. If you have a tape measure, add waist, hips, bust and underbust. You can fill in other fields later. Create a separate entry for each new date.\u003c/p>\u003c/li>\n\u003cli>\u003ca href=\"#forecast\">Forecasts\u003c/a>\u003cp>Choose a measurement and how far ahead to look. Try keeping your weight constant first. Save this scenario, then change one thing, such as your training plan. Compare both forecasts on the same date.\u003c/p>\u003c/li>\n\u003c/ol>\n\u003cp class=\"reader-note\">\u003cstrong>Already have a journal?\u003c/strong> Open Data &amp; backups in your previous file, download a JSON backup and import it here. If you have entries here that you want to keep, back them up first.\u003c/p>\u003c/section>\n\u003csection class=\"card\">\u003ch2>How to take measurements\u003c/h2>\n\u003cp>A few consistent measurements are more useful than many taken in different ways. Keep the tape level and snug without pressing into the skin. Use centimetres and kilograms.\u003c/p>\n\u003cdetails>\u003csummary>Where to place the tape\u003c/summary>\n\u003cp>\u003cstrong>Waist.\u003c/strong> Measure at the narrowest part of your torso. The navel and the top of the hip bone are separate levels. If you previously measured at the navel, keep using that field.\u003c/p>\n\u003cp>\u003cstrong>Hips.\u003c/strong> Wrap the tape around the fullest part of your buttocks. Upper hips have their own field.\u003c/p>\n\u003cp>\u003cstrong>Bust.\u003c/strong> Measure around the fullest part of your bust, then directly underneath it in the same posture. Try to take readings at the same point in your breathing cycle.\u003c/p>\n\u003cp>\u003cstrong>Shoulders.\u003c/strong> For girth, wrap the tape around your torso and both arms at the deltoids. For width, measure straight across between the outer edges of your deltoids.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Missing or unusual readings\u003c/summary>\n\u003cp>Leave missing values blank. A zero or a value copied from a previous entry would count as a new reading if accepted. For DXA fields, use the matching region and units in your scan report.\u003c/p>\n\u003cp>If a reading suddenly changes by several centimetres, check the tape position and repeat it. You can specify the uncertainty of a reading. The greater the uncertainty, the less influence that measurement has.\u003c/p>\u003c/details>\u003c/section>\n\u003csection class=\"card\" id=\"guide-model\">\u003cdetails>\u003csummary>How the model works\u003c/summary>\n\u003cp>Imagine you want to weigh the same a year from now. The weight line in Forecasts is flat, yet your waist and hip measurements change. Where do those centimetres come from?\u003c/p>\n\u003col class=\"steps\">\n\u003cli>\u003cstrong>First, Silhouette looks for body shapes that fit your measurements\u003c/strong>\u003cp>Two people of the same height and weight can have different pelvic widths, muscle mass and body fat. The model uses relationships from large studies to generate many possible starting points. When you add a hip measurement, it gives more weight to the combinations that come closest to yours. That also helps narrow down related measurements.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>It works out what makes up your weight\u003c/strong>\u003cp>Imagine your weight stays at 75 kg while fat mass rises from 15 to 17 kg. Fat-free mass must fall from 60 to 58 kg to keep that total. Fat-free mass includes muscle, water, bone and other tissues. You cannot tell from these numbers alone how much muscle changed.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>Where tissue changes matters\u003c/strong>\u003cp>The Fat group divides body fat into seven regions. These cover the upper torso, fat under the skin of the abdomen, fat around internal organs, the buttocks and pelvis, the rest of the legs, the arms and other areas. Muscle is tracked in six regions. The model allows regions to change at different rates during HRT. Choosing a lower-body training focus mainly changes projected muscle growth in your buttocks and legs.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>How kilograms become centimetres\u003c/strong>\u003cp>Imagine looking down at the outline traced by a measuring tape around your body. Inside that outline are muscle, fat and other tissues. The model estimates their areas and the width and depth at that level. A more elongated outline can take more tape to go around the same area. There is no single conversion from kilograms of fat to centimetres.\u003c/p>\u003cp>If you gain some fat and lose some muscle around your hips, the tape may barely move. Your waist could still shrink. Cross-sections helps you trace where those changes came from.\u003c/p>\u003c/li>\n\u003cli>\u003cstrong>It checks the estimates against actual measurements\u003c/strong>\u003cp>For some circumferences, the model adjusts its estimates using changes observed in studies. It also checks your journal. Suppose your waist shrank by 2 cm in three months and changes in weight, HRT and training already account for 1.5 cm. That leaves 0.5 cm. Only part of that remaining difference carries forward for a short time, so the model avoids counting the same change twice.\u003c/p>\u003c/li>\n\u003c/ol>\n\u003cp>\u003cstrong>What the chart shows.\u003c/strong> The calculation repeats across dates and possible body shapes. The line connects the median for the selected measurement at each date. Different body shapes may sit in the middle for waist and hips, so read each number as a typical estimate for that particular measurement.\u003c/p>\n\u003cp class=\"reader-note\">\u003cstrong>Try it with your plan.\u003c/strong> Keep weight constant and look at hip circumference over 12 months. Keep the same plan and horizon, open Fat and then Muscle, and select the buttocks and pelvis region. In Cross-sections, compare fat and muscle areas at hip level. Together they help explain the line on the chart. These are estimates unless you supplied measurements.\u003c/p>\n\u003cp>\u003ca href=\"#forecast\">Go to forecasts\u003c/a> · \u003ca href=\"#sources\">See studies and checks\u003c/a>\u003c/p>\n\u003c/details>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Reading the chart\u003c/h2>\n\u003cp>Dots represent recorded measurements. The centre line is the median forecast. Half of the modelled values fall on either side.\u003c/p>\n\u003cp>\u003cstrong>The P5–P95 band\u003c/strong> covers the middle 90% of modelled values. The estimate shows how much the underlying value could vary. The future measurement option also includes measurement error. Real readings may fall outside this band more often than expected.\u003c/p>\n\u003cp class=\"reader-note\">\u003cstrong>Try a test with your journal.\u003c/strong> If you have three entries, start the forecast at the second one and look at the date of the third. Only entries up to and including the start date inform the model. Compare with the third reading first at the previous weight, then with your actual weight. This helps show how much of the difference the weight plan explains.\u003c/p>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Exploring a plan\u003c/h2>\n\u003cdetails open>\u003csummary>Weight and strength training\u003c/summary>\u003cp>You can keep your starting weight, specify a target, enter monthly milestones or try the model’s own trajectory. Weight changes at a constant rate between milestones and stays at the last value afterwards.\u003c/p>\n\u003cp>Training rate determines how quickly experience accumulates. At 0.5, six months count as three equivalent months. A rate of zero pauses new training gains. The model does not separately estimate muscle lost during breaks. A lower-body focus changes how much each region responds.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Hormone therapy and breast development\u003c/summary>\u003cp>Enter your HRT start date or accumulated months in individual entries. The model assumes fat redistribution tends to accelerate around month three, with variation in timing. Tape measurements alone cannot identify the exact start of this process.\u003c/p>\n\u003cp>Breast volume and the difference between bust and underbust describe different things. When weight changes, the model generally moves both circumferences by similar amounts. Their difference can stay almost constant as volume changes.\u003c/p>\n\u003cp>\u003cstrong>Progesterone.\u003c/strong> Enable the scenario in Profile &amp; plans and enter how many months of HRT come before it starts. For example, if you have completed 9 months and choose 12, the extra growth begins in about three months. The original default of 18 months is a setting, not a timing recommendation.\u003c/p>\n\u003cp>Expand the “Open to debate” section to change the assumed increase per breast. By default, the extra volume gradually reaches 16.5% after one year compared with the same plan without the adjustment. For example, if the model would otherwise show 200 mL per breast after one year, this scenario gives 233 mL. It does not add another 16.5% every year. Bust circumference changes differently because the tape goes around your rib cage as well.\u003c/p>\n\u003cp>If the start is in the past, elapsed time counts. The model checks the last volume and tape readings separately to avoid adding the same response twice. Without those readings, your starting estimate may change. The scenario does not change overall body weight or redistribute fat across the body.\u003c/p>\n\u003cp>The estimate comes from preliminary group data. The timing curve and persistence beyond a year are assumptions. The forecast band does not include uncertainty in the percentage itself. Try comparing two plans with identical weight and training, one at 0% and the other at 16.5%. Older plans with a custom plateau can keep that curve or use “Reset to 16.5% at one year”.\u003c/p>\u003c/details>\u003c/section>\n\u003csection class=\"card\">\u003ch2>More about the calculations\u003c/h2>\n\u003cdetails>\u003csummary>Why more fat may not mean a larger circumference\u003c/summary>\u003cp>Body weight includes fat and fat-free mass. The model distributes fat and muscle across regions, then estimates how much space fat, muscle, other tissues and cavities occupy at each level. A decrease in muscle can offset some of the increase in subcutaneous fat. The shape of the outline also affects the circumference.\u003c/p>\n\u003cp>Cross-sections shows estimated areas in cm² at seven levels from shoulders to hips. Adding areas together will not give a mass. The underbust section runs below the breasts. Evidence is especially limited for shoulders and upper hips.\u003c/p>\n\u003cp>Additional settings let you explore other ways fat could be distributed along the torso. Even the profile with no shift uses a separate calculation. Start with the main model for everyday forecasts.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Four ways to forecast circumferences\u003c/summary>\u003cul>\n\u003cli>\u003cstrong>Continue measurement trend.\u003c/strong> Start at your last reading and briefly carry forward part of the trend that the model has yet to explain.\u003c/li>\n\u003cli>\u003cstrong>Structural model.\u003c/strong> See the measurements implied by the estimated body structure. They can differ from your tape readings at the start.\u003c/li>\n\u003cli>\u003cstrong>Last measurement plus weight effect.\u003c/strong> Isolate the weight adjustment for supported measurements.\u003c/li>\n\u003cli>\u003cstrong>Last measurement plus full effect.\u003c/strong> Apply the modelled change to your last reading without extending a personal trend.\u003c/li>\u003c/ul>\n\u003cp>Each torso level uses its own most recent reading. Where no reading is available, the model falls back on its estimate.\u003c/p>\u003c/details>\n\u003cdetails>\u003csummary>Understanding your score\u003c/summary>\u003cp>The default \u003ca href=\"#score\">score\u003c/a> averages four indices of body proportions. On the ANSUR I scale, the male and female groups have means of −1 and +1 respectively. Values above +1 are possible. The original 5.4 scale is available separately.\u003c/p>\n\u003cp>A rise means the selected formula places your proportions further in the direction of the female reference group. Check which measurements moved. For example, your waist can increase while your waist-to-hip ratio decreases. The score cannot measure attractiveness, identity or treatment success.\u003c/p>\u003c/details>\u003c/section>\n\u003csection class=\"card\">\u003ch2>Limits and privacy\u003c/h2>\n\u003cp>This model is designed for adults after androgen-driven puberty, primarily for exploring feminising HRT. Starting limits are age 18–70, height 130–220 cm and BMI 16–45. Accuracy varies within those ranges. \u003ca href=\"#sources\">Explore the evidence and model checks\u003c/a>.\u003c/p>\n\u003cp>Once the page loads, calculations run on your device. Your browser stores your journal. Clearing site data, switching browsers, changing domains or moving a local HTML file may make earlier entries inaccessible. Back up your journal. JSON files contain your data in plain text.\u003c/p>\u003c/section>\u003c/div>\n";
+const guide = "@@guide-en@@";
 const escape = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function referenceLink(item) {
   return `<a href="${escape(item.url)}" target="_blank" rel="noopener noreferrer">${escape(item.title)} ↗</a>`;
@@ -2804,8 +3021,8 @@ function renderSources(data) {
   const link=([title,url])=>referenceLink({title,url});
   const [report,...archive]=data.docs;
   return `<section class="card reader">
-  <h2>${pick("Как проверяли 6.0","How version 6.0 was tested")}</h2>
-  <p>${pick("В 21 журнале по двум анкетам предсказывали третью через три месяца. При постоянном плане веса средняя абсолютная ошибка составила 2,06 см для талии и 2,15 см для бёдер. Это средние по группе. Для одного человека ошибка может быть больше.","In 21 journals, the first two entries were used to predict the third three months later. With weight held constant, the mean absolute error was 2.06 cm for waist and 2.15 cm for hips. Individual errors can be larger.")}</p>
+  <h2>${pick("Как проверяли 6.3","How version 6.3 was tested")}</h2>
+  <p>${pick("Проверили 13 механизмов в трёх планах и отдельно сравнили вклад тканей, групповой калибровки и журнала. По 21 участнице средняя абсолютная ошибка на три месяца при неизменном весе составила 2,10 см для талии и 2,24 см для бёдер. Для бёдер повтор последней мерки дал меньшую среднюю ошибку.","We tested 13 mechanisms under three plans and compared tissue, group and journal effects. Across 21 participants, three-month mean absolute errors at constant planned weight were 2.10 cm for waist and 2.24 cm for hips. Repeating the last hip measurement gave a lower mean error.")}</p>
   <p>${link(report)}</p>
   <details><summary>${pick("Отчёты прошлых версий, данные и лицензии","Earlier reports, data and licences")}</summary>
   <p class="hint">${pick("Документы открываются без сети и сохранены на языке оригинала.","These documents open offline in their original languages. Earlier research reports are in Russian.")}</p>
@@ -2889,7 +3106,9 @@ function metricOptions(include) {
     `<optgroup label="${acc(group)}">${entries.map(([key,label]) =>
       `<option value="${key}" ${metric === key && page === "forecast" ? "selected" : ""}>${acc(label)}</option>`).join("")}</optgroup>`).join("");
 }
+let checkTask62;
 function route() {
+  checkTask62?.abort();checkTask62=null;
   const [next, selectedDate, method] = location.hash.slice(1).split("/");
   page = Object.hasOwn(pages, next) ? next : "forecast";
   request?.abort(); requestToken++; chart?.destroy(); chart = null;
@@ -3081,7 +3300,10 @@ function renderForecastSettings() {
   </section>
   <details class="advanced"><summary>More forecast settings</summary>
     <form class="form" id="model-settings">
-      ${select("tapeMode","Circumference forecast",s.tapeMode,[["trend","Continue measurement trend"],["structural","Structural model"],["weight","Latest measurement + weight effect"],["full","Latest measurement + full effect"]])}
+      ${select("familyShift",pick("Семейный сценарий роста груди · эксперимент","Family scenario for breast development · experimental"),String(s.familyShift??0),
+        [["0",pick("Без поправки","Off")],["-0.5",pick("Ниже среднего · −0,5 SD","Below average · −0.5 SD")],["0.5",pick("Выше среднего · +0,5 SD","Above average · +0.5 SD")],["-1",pick("Ниже среднего · −1 SD","Below average · −1 SD")],["1",pick("Выше среднего · +1 SD","Above average · +1 SD")]])}
+      <small class="hint">${pick("Сдвиг исходного распределения на выбранную долю стандартного отклонения. Связь с мерками родственниц не установлена. Для основного прогноза оставь без поправки.","Shifts the prior by the chosen fraction of a standard deviation. The link to relatives’ measurements is unknown. Leave off for the main forecast.")}</small>
+      ${select("tapeMode","Circumference forecast",s.tapeMode,[["trend","Continue measurement trend"],["mechanistic","Tissues and geometry without tape corrections"],["structural","Tissues and geometry with group correction"],["weight","Latest measurement + weight effect"],["full","Latest measurement + full effect"]])}
       ${select("band","Chart interval",s.band,[["latent","Parameter estimate"],["measurement","Future measurement (journal-based)"]])}
       ${select("spatial","Spatial geometry",s.spatial,[["","Main model"],["neutral","No spatial shift"],["sat_lower","Subcutaneous fat shifts down"],["vat_upper","Visceral fat shifts up"],["counterflow","Opposing shifts"],["reverse","Reverse shifts"]])}
     </form></details>`;
@@ -3094,7 +3316,7 @@ function setupForecastSettings() {
   const form = main.querySelector("#model-settings");
   form.onchange = () => {
     const {tapeMode, band, spatial} = form.elements;
-    Object.assign(data.scenario, {tapeMode:tapeMode.value, band:band.value, spatial:spatial.value});
+    Object.assign(data.scenario, {familyShift:Number(form.elements.familyShift.value),tapeMode:tapeMode.value, band:band.value, spatial:spatial.value});
     if (!data.scenario.spatial && meta[metric].group === "Spatial model") metric = "waist";
     persist(); renderForecast();
   };
@@ -3180,6 +3402,12 @@ function renderForecast(){
       <span id="held-label" hidden><i style="background:#a7e4c4"></i><b id="held-text"></b></span>
       <a id="open-score"></a></div>
     <p class="hint" id="index-hint"></p>
+    <details id="structure63" hidden><summary>${pick("Из чего складывается изменение","What drives the change")}</summary><div id="parts63"></div></details>
+    <details class="personal61" id="timing-box62" hidden><summary>${pick("Грудь · когда замедляется рост","Breasts · when growth slows")}</summary><div id="timing62"></div></details>
+    <details class="personal61"><summary>${pick("Как журнал повлиял на прогноз","How the journal informed the forecast")}</summary><div id="personal61"></div></details>
+    <details class="personal61" id="check62" hidden><summary>${pick("Проверка по прошлым замерам","Test against past measurements")}</summary>
+    <p class="hint">${pick("До 13 последних дат выбранной мерки. Для каждой точки прогноз строится только по известным тогда меркам. Вес остаётся постоянным, ГАНТ продолжается, новые тренировки и прогестерон отключены. Режимы тканей проверяются по изменению от последней мерки. Для остальных режимов проверяется продолжение траектории замеров. База сравнения — последняя мерка.","Up to 13 recent dates for this metric. At each origin only earlier and current readings are used. Weight stays constant, GAHT continues, new training and progesterone are off. Tissue modes use the change since the last reading. Other modes test the measurement trend. The baseline repeats the last value.")}</p>
+    <button id="check-run62" type="button"></button><div id="check-result62" role="status"></div></details>
     <p id="forecast-status" class="status-line" role="status"></p>
     <details><summary>Values by date</summary><div id="quantile-table" class="table-wrap"></div></details>
     </section>
@@ -3241,6 +3469,138 @@ function forecastChart() {
             {label:"Forecast", color:"#cfb1ff", points:trace},
             ...(FORECAST_INDICES[metric]&&result?.held?[{label:"At starting weight",color:"#a7e4c4",points:result.held.points.map(p=>({date:p.date,mid:p.values[metric]?.[1]}))}]:[])]};
 }
+async function evaluate62(source,series,key,signal,notify,run){
+  const events=series.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-13);
+  const errors=[];
+  for(let i=0;i<events.length-1;i++){
+    if(signal.aborted)return [];
+    const start=events[i],days=v=>(Date.parse(v.date)-Date.parse(start.date))/86400000;
+    const month=v=>days(v)*12/365.2425;
+    const future=events.slice(i+1).filter(v=>month(v)<=60);
+    if(!future.length)continue;
+    notify(i+1,events.length-1);
+    // Dates only. No weights, repeats, values or options from held-out visits.
+    const input={profile:{...source.profile,forecastOrigin:""},visits:source.visits.filter(v=>v.date<=start.date),
+      scenario:{...source.scenario,horizon:Math.max(1,Math.ceil(month(future.at(-1)))),weightMode:"stable",
+      weightSchedule:[],continueHrt:true,progesterone:false,trainingRate:0,continueTraining:false,
+      tapeMode:["mechanistic","structural"].includes(source.scenario.tapeMode)?source.scenario.tapeMode:"trend",trainingSchedule:future.map(v=>({month:month(v),rate:0}))}};
+    const r=await run(input,signal,[key]);
+    for(const v of future){
+      let pred=r.points.find(p=>p.date===v.date)?.values[key]?.[1];
+      if(input.scenario.tapeMode!=="trend"&&Number.isFinite(pred)){
+        const level=r.points[0]?.values[key]?.[1];
+        if(!Number.isFinite(level))continue;
+        pred+=start.mid-level;
+      }
+      if(Number.isFinite(pred))errors.push({days:days(v),error:pred-v.mid,baseline:start.mid-v.mid,next:v===future[0]});
+    }
+  }
+  return errors;
+}
+function setupCheck62(el){
+  const section=el("check62"),btn=el("check-run62"),out=el("check-result62");
+  const values=actual(metric);
+  section.hidden=!!FORECAST_INDICES[metric]||values.length<2||metric==="weight_kg"||metric==="height_cm"||!result;
+  if(section._key===metric&&section._model===result)return;
+  checkTask62?.abort();checkTask62=null;
+  section._key=metric;section._model=result;
+  const title=pick("Проверить","Check")+" · "+meta[metric].label;
+  btn.textContent=title;out.textContent="";
+  btn.onclick=async()=>{
+    if(checkTask62){checkTask62.abort();checkTask62=null;btn.textContent=title;out.textContent="";return;}
+    const task=checkTask62=new AbortController(),key=metric;
+    btn.textContent=pick("Остановить","Stop");
+    const notify=(n,total)=>{out.textContent=pick("Пересчёт по датам","Replaying dates")+" · "+n+" / "+total;};
+    try{
+      const err=await evaluate62(data,values,key,task.signal,notify,calculate);
+      if(task.signal.aborted)return;
+      if(!err.length){out.textContent=pick("Нет доступных пар дат в пределах пяти лет.","No eligible pairs within five years.");return;}
+      const groups=[[pick("Следующая мерка","Next reading"),r=>r.next],[pick("До 30 дней","Under 30 days"),r=>r.days<30],
+        [pick("30–89 дней","30–89 days"),r=>r.days>=30&&r.days<90],[pick("От 90 дней","90+ days"),r=>r.days>=90],
+        [pick("Все пары","All pairs"),()=>true]];
+      const rows=groups.map(([label,filter])=>{
+        const a=err.filter(filter);
+        if(!a.length)return "";
+        const avg=f=>fmt(a.reduce((s,r)=>s+f(r),0)/a.length,key==="wh_ratio"?3:2);
+        return "<tr><td>"+label+"</td><td>"+a.length+"</td><td>"+avg(r=>Math.abs(r.error))+"</td><td>"+avg(r=>Math.abs(r.baseline))+"</td><td>"+avg(r=>r.error)+"</td></tr>";
+      }).join("");
+      out.innerHTML='<div class="table-wrap"><table><thead><tr>'+[pick("Горизонт","Horizon"),"N",pick("Модель","Model"),pick("Последняя мерка","Last value"),pick("Смещение","Bias")].map(x=>"<th>"+x+"</th>").join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div><p class="hint">'+
+       pick("Средняя абсолютная ошибка","Mean absolute error")+" · "+acc(fmtUnits(key))+". "+pick("Меньше — точнее. Отрицательное смещение означает занижение. Пары дат пересекаются. Сроки за пределами журнала здесь не проверяются.","Lower is better. Negative bias indicates underprediction. Pairs overlap. Horizons beyond the journal have not been tested.")+"</p>";
+    }catch(e){if(!task.signal.aborted)out.textContent=e.message;}
+    finally{if(checkTask62===task){checkTask62=null;btn.textContent=title;}}
+  };
+}
+function renderTissues63(v,key){
+  const names={
+    fatAmount:pick("Общее изменение жира","Overall fat change"),
+    allocation:pick("Распределение жира и профиль сечения","Fat distribution and section profile"),
+    muscle:pick("Мышцы в сечении","Muscle in section"),
+    other:pick("Остальные ткани","Other tissues"),
+    shape:pick("Изменение формы сечения","Section shape"),
+    underbust:pick("Обхват под грудью","Underbust"),
+    tape:pick("Базовый рост разницы обхватов","Baseline difference growth"),
+    projection:pick("Проекция прироста объёма","Projection of volume gain"),
+    fatGeometry:pick("Влияние регионального жира на разницу","Regional fat effect on difference"),
+    localFat:pick("Жировая часть объёма","Fat volume"),
+    nonfat:pick("Нежировая часть объёма","Nonfat volume"),
+    weight:pick("Разделение изменения веса","Weight partition"),
+    system:pick("Системная рекомпозиция","Systemic recomposition"),
+    training:pick("Тренировки","Training"),
+    remaining:pick("Изменения без прямой прибавки от тренировок","Change excluding direct training gain"),
+    age:pick("Возрастной компонент","Age component"),
+    localGeometry:pick("Геометрия и местные ткани","Geometry and local tissues"),
+    calibration:pick("Групповая поправка к обхвату","Group tape correction"),
+    journal:pick("Временная динамика и чувствительность к весу","Temporary trend and weight response"),
+    scenario:pick("Сценарий прогестерона","Progesterone scenario"),
+    alignment:pick("Привязка мерок и переход к медиане","Anchoring and conversion to median")
+  };
+  const n=x=>(x>0?"+":"")+fmt(x,Math.abs(x)<.1?3:2);
+  const items=Object.entries(v.terms).filter(([k,x])=>Math.abs(x)>=.0005);
+  const maximum=Math.max(.001,...items.map(([,x])=>Math.abs(x)));
+  const u=acc(fmtUnits(key));
+  const rows=items.map(([k,x])=>{
+    const len=49*Math.abs(x)/maximum;
+    const style="width:"+len+"%;left:"+(x<0?50-len:50)+"%;background:"+(x<0?"#c9a6ff":"#82dfc4");
+    return '<div class="component63"><span>'+names[k]+'</span><span class="meter63" aria-hidden="true"><i style="'+style+'"></i></span><b>'+n(x)+'</b></div>';
+  }).join("");
+  const reversed=v.structure*v.total<0&&Math.abs(v.total)>.005&&Math.abs(v.structure)>.005;
+  return '<p><b>'+acc(meta[key].label)+'</b> · '+pick("от начала до конца прогноза","from forecast origin to end")+' · '+u+'</p>'+
+    (rows||'<p>'+pick("Заметных изменений нет.","No appreciable change.")+'</p>')+
+    '<p class="totals63">'+pick("По тканям и геометрии","Tissue and geometry model")+' <b>'+n(v.structure)+' '+u+'</b> · '+pick("На графике","Chart")+' <b>'+n(v.total)+' '+u+'</b></p>'+
+    (reversed?'<p>'+pick("После поправок направление изменения меняется. Проверь допущения и сравни с режимом без поправок к меркам.","Adjustments reverse the direction. Check the assumptions and compare with the mode without tape corrections.")+'</p>':'')+
+    '<p class="hint">'+pick("Вклады усреднены по общим допустимым траекториям. Журнал также уточняет сами параметры тканей. Привязка учитывает стартовые мерки, выбранный режим и разницу между средними и медианами. Это разложение расчёта. Оно не устанавливает биологическую причину.","Contributions are averaged over jointly valid trajectories. The journal also informs tissue parameters. Alignment accounts for starting readings, the selected mode and differences between means and medians. This accounting cannot establish biological causation.")+'</p>';
+}
+function renderTiming62(t){
+  if(!t?.difference)return "";
+  const month=pick("мес.","mo"), unit=pick("см","cm"), volume=pick("мл","mL");
+  const val=(a,n=1)=>'<b>'+fmt(a[1],n)+'</b> <small>('+fmt(a[0],n)+'–'+fmt(a[2],n)+')</small>';
+  const items=[
+    ["peak",pick("Пик скорости","Peak rate")],
+    ["t50",pick("50% прироста","50% of gain")],
+    ["halfSpeed",pick("Скорость упала до половины пиковой","Rate down to half of peak")],
+    ["t90",pick("90% прироста · условное плато","90% of gain · near plateau")]];
+  const rows=items.map(([key,label])=>'<tr><td>'+label+'</td><td>'+val(t.difference[key])+'</td><td>'+val(t.volume[key])+'</td></tr>').join("");
+  const chart=(key,label,col)=>{
+    const a=t[key], points=a.path, x=i=>36+i*356/(points.length-1),y=z=>129-113*z;
+    const line=j=>points.map((r,i)=>x(i).toFixed(2)+','+y(r[j]).toFixed(2));
+    const text=pick("Доля модельного прироста","Share of modelled gain");
+    const tick=[0,6,12,18,24].map(m=>'<text x="'+x(m*2)+'" y="146" text-anchor="middle">'+m+'</text>').join('');
+    const grid=[0,50,90].map(z=>'<text x="29" y="'+(y(z/100)+4)+'" text-anchor="end">'+z+'%</text><path d="M36 '+y(z/100)+'h356" stroke="currentColor" opacity=".23" stroke-dasharray="3 4"/>').join('');
+    const now=t.hrt>24?'':'<path d="M'+x(t.hrt*2)+' 14V129" stroke="currentColor" stroke-dasharray="3 3"/>';
+    return '<div><strong style="color:'+col+'">'+label+'</strong><svg viewBox="0 0 405 155" width="100%" role="img" aria-label="'+label+' · '+text+'" style="display:block;font:12px system-ui;fill:currentColor">'+grid+tick+
+      '<polygon points="'+line(0).concat(line(2).reverse()).join(' ')+'" fill="'+col+'" opacity=".14"/>'+
+      '<polyline points="'+line(1).join(' ')+'" fill="none" stroke="'+col+'" stroke-width="2.6"/>'+now+'</svg>'+
+      '<div class="hint">'+pick("Остаток базовой кривой","Remaining baseline gain")+' · '+val(a.remaining)+' '+(key==='difference'?unit:volume)+'<br>'+
+      pick("Темп на старте прогноза","Rate at forecast origin")+' · '+val(a.rate,2)+' '+(key==='difference'?unit:volume)+'/'+month+'</div></div>';
+  };
+  const diff=pick("Разница обхватов","Bust minus underbust"), vol=pick("Объём одной груди","Volume per breast");
+  return '<p>'+pick("Месяцы от начала ГАНТ при её продолжении. Кривые показывают долю базового прироста. Линия — медиана, заливка и скобки — P5–P95 модели.","Months from the start of continued GAHT. Curves show the fraction of baseline gain. Lines show medians, shading and parentheses show model P5–P95.")+'</p>'+
+    '<p class="hint">'+pick("Старт прогноза","Forecast origin")+' · '+fmt(t.hrt,1)+' '+month+' · '+pick("Парных замеров или разниц","Pairs or differences")+' · '+t.pairs+' ('+fmt(t.span,1)+' '+month+') · '+pick("Замеров объёма","Volume readings")+' · '+t.volumes+'</p>'+
+    '<div class="curves62">'+chart("difference",diff,"#c9a6ff")+chart("volume",vol,"#82dfc4")+'</div>'+
+    '<div class="table-wrap"><table><thead><tr><th>'+pick("Срок от начала ГАНТ","Time from GAHT start")+', '+month+'</th><th>'+diff+'</th><th>'+vol+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<p class="hint">'+pick("В пике скорость начинает снижаться. Порог 90% — условный ориентир. Грудь может меняться и позже. Проекция объёма на разницу, вес, временные отклонения и сценарий прогестерона учитываются на основном графике отдельно.","Growth begins to slow at peak speed. The 90% threshold is a convention. Breast development can continue. The main chart also includes the volume projection, weight, temporary trends and the progesterone scenario.")+
+    (t.volumes?'':pick(" В журнале нет прямых измерений объёма. Его сроки в основном заданы групповой кривой."," No volume readings are available. Volume timing largely reflects group assumptions."))+'</p>';
+}
 function showForecast(){
   const el=id=>main.querySelector("#"+id);
   if(!el("forecast-stats"))return;
@@ -3255,6 +3615,41 @@ function showForecast(){
   const labels=[["At the start",number(first)],[`In ${data.scenario.horizon} mo.`,number(last)],["Change",(delta>0?"+":"")+number(delta)]];
   el("forecast-stats").innerHTML=labels.map(([l,v])=>`<div class="stat"><small>${l}</small><strong>${v}</strong></div>`).join("");
   el("metric-title").textContent=meta[metric].label;
+  setupCheck62(el);
+  const parts=result?.contributions63?.[metric];
+  el("structure63").hidden=!parts;
+  el("parts63").innerHTML=parts?renderTissues63(parts,metric):"";
+  const box=el("timing-box62");
+  if(box){
+    const t=result?.timing62;
+    box.hidden=!(t?.difference && data.profile.hrtDate);
+    if(!box.hidden && box._source!==t){el("timing62").innerHTML=renderTiming62(t);box._source=t;}
+  }
+  const detail=el("personal61");
+  if(detail){
+    const err=result?.errors61?.[metric], param=result?.individual61||{};
+    const scale=pick("мес.","mo"), cm=pick("см","cm");
+    const rows=[
+      ["capacity",pick("Амплитуда базовой кривой без проекции объёма","Baseline difference amplitude before projection"),cm],
+      ["timescale",pick("Время достижения 63% прироста после начала роста","Time to 63% after onset"),scale],
+      ["onset",pick("Задержка роста разницы обхватов","Difference onset delay"),scale],
+      ["shape",pick("Форма кривой груди","Breast curve shape"),""],
+      ["volumeCapacity",pick("Прирост объёма одной груди до плато","Volume gain per breast at plateau"),pick("мл","mL")],
+      ["volumeTime",pick("Время до 63% прироста объёма после задержки","Time to 63% volume gain after delay"),scale],
+      ["fatTime",pick("Параметр времени изменения жировой массы","Fat response time parameter"),scale],
+      ["leanTime",pick("Параметр времени безжировой массы","Lean response time parameter"),scale],
+      ["trainingTime",pick("Временной масштаб тренировок","Training timescale"),scale]];
+    let note=err?pick("Последний замер","Latest reading")+" · "+acc(meta[metric].label)+" · σ "+fmt(err.used,2)+" "+cm+
+      (err.manual?pick(" (задана вручную)"," (manual)"):"")+"<br>"+pick("Повторов в этой анкете","Readings in this entry")+" · "+err.count+
+      " &nbsp; "+pick("Разброс повтора с учётом журнала","Pooled repeat SD")+" · "+fmt(err.repeat,2)+" "+cm+
+      "<br>"+pick("При одном замере в другой день","One reading on another day")+" · σ "+fmt(err.single,2)+" "+cm:"";
+    const velocity=result?.rates61?.[metric];
+    if(velocity!=null)note+="<br>"+pick("Временная скорость на последнюю дату","Temporary rate at last observation")+" · "+fmt(velocity,3)+" "+acc(meta[metric].unit)+"/"+scale;
+    detail.innerHTML=(note?"<p>"+note+"</p>":"")+
+      '<p class="hint">'+pick("Оценки скрытых параметров по всем доступным анкетам. Диапазон P5–P95 показывает неопределённость модели. Параметры, о которых мало данных, остаются близки к групповым. Потенциал включает уже прошедший рост.","Latent estimates from all available entries. P5–P95 reflects model uncertainty. Weakly observed traits remain close to the prior. Growth potential includes past growth.")+'</p>'+
+      '<div class="table-wrap"><table><thead><tr><th>'+pick("Параметр","Parameter")+'</th><th>'+pick('До журнала','Prior')+'</th><th>P50</th><th>P5–P95</th></tr></thead><tbody>'+
+      rows.filter(([k])=>param[k]).map(([k,label,u])=>`<tr><td>${label} ${u}</td><td>${fmt(result.prior61[k][1],2)}</td><td>${fmt(param[k][1],2)}</td><td>${fmt(param[k][0],2)} – ${fmt(param[k][2],2)}</td></tr>`).join("")+'</tbody></table></div>';
+  }
   el("interval-wrap").hidden=idx;
   el("adjust-wrap").hidden=!(metric==="mean4"||metric==="morph");
   el("observed-label").hidden=idx||!actual(metric).length;
@@ -3331,6 +3726,7 @@ function updateForecast() {
           (d<=0?"No added effect within this horizon.":`Scenario adjustment to volume per breast at the end of the forecast +${fmt(current.progesteroneVolumePct,2)}%. `+
           (current.points[0].hrtMonths>current.progesteroneStart?"Elapsed time is already accounted for.":"")));
       }
+      if(data.scenario.familyShift)parts.push(pick("Включён экспериментальный семейный сценарий.","Experimental family scenario enabled."));
       if (current.ess < 100) parts.push("Few trajectories fit the data. Check your measurements and their estimated errors.");
       if (data.scenario.spatial) parts.push("The spatial scenario is experimental.");
       reportStatus(parts.join(" "));
@@ -3449,6 +3845,8 @@ function editVisit(old) {
   function observationField(k) {
     const m = meta[k];
     const label = m.label + (m.unit ? `, ${m.unit}` : "");
+    if(["см","cm"].includes(m.unit))return field("obs:"+k,label,starter.repeats?.[k]?.join(" ")??starter.obs[k],
+       'type="text" autocomplete="off" spellcheck="false"',m.tip);
     return field("obs:"+k,label,starter.obs[k],"type=\"number\" step=\"any\"" + (k === "breast_difference" ? "" : ' min="0.00001"'),m.tip);
   }
   modal(old ? "Measurement entry" : "New entry",
@@ -3458,6 +3856,7 @@ function editVisit(old) {
          ${field("date","Entry date",starter.date,'type="date" required')}
          ${field("weight","Weight, kg",starter.weight,'type="number" step="any" min="20" max="350" required')}
        </div>
+       <p class="hint">${pick("В полях в сантиметрах можно записать одно число или до 30 повторов через пробел, например 85,1 85,4 85,2. В журнал попадут среднее и исходные значения.","For centimetres enter a single value or up to 30 readings separated by spaces, e.g. 85.1 85.4 85.2. The journal stores the mean and the raw readings.")}</p>
        <div class="fields">${common.map(observationField).join("")}</div>
        <fieldset><legend>Additional fields</legend>
          <div class="fields" id="extra-fields">${[...enabled].map(extraField).join("")}</div>
@@ -3465,7 +3864,7 @@ function editVisit(old) {
            <label class="field check"><input type="checkbox" name="rememberFields"> Remember these fields for new entries</label>`}
        </fieldset>
        <details><summary>Measurement error</summary>
-         <p class="hint">Leave blank to use the model’s default error. Fields appear for measurements you have entered.</p><div class="fields" id="sigma-fields"></div>
+         <p class="hint">Leave blank for automatic estimates. Hints show the single-reading default. A manual SD overrides the estimate for this session.</p><div class="fields" id="sigma-fields"></div>
        </details>
        <p id="draft-preview" class="hint" role="status"></p>
        <div class="actions">${viewOnly ? '<button type="button" id="own-from-visit" class="button primary">Create my journal</button>' :
@@ -3519,7 +3918,7 @@ function editVisit(old) {
     container.querySelectorAll("input").forEach(i=>{ sigmas[i.name.slice(6)] = i.value; });
     container.dataset.keys = keys.join(",");
     container.innerHTML = keys.map(k=>field("sigma:"+k, meta[k].label, sigmas[k],
-      'type="number" min="0.00001" step="any"', `Default: ${fmt(meta[k].sigma,3)} ${meta[k].unit}`)).join("");
+      'type="number" min="0.00001" step="any"', `Baseline SD · ${fmt(meta[k].sigma,3)} ${meta[k].unit}`)).join("");
   }
   function draft() {
     const visit = {date:form.elements.date.value, weight:numberInput(form,"weight"), obs:{}, sigma:{}, fields:[...enabled]};
@@ -3528,7 +3927,18 @@ function editVisit(old) {
       if (n !== undefined) visit[key] = n;
     }
     for (const key of Object.keys(meta).filter(k=>meta[k].sigma)) {
-      const n = numberInput(form,"obs:"+key);
+      const entry=form.elements.namedItem("obs:"+key);
+      let n;
+      if(entry?.type==="text"){
+        if(!entry.value.trim())continue;
+        const raw=entry.value.trim().split(/[\s;]+/);
+        const series=raw.map(x=>Number(x.replace(",",".")));
+        if(raw.length>30||raw.some(x=>!/^[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/.test(x))||
+           series.some(x=>!Number.isFinite(x)||Math.abs(x)>10000||(key!=="breast_difference"&&x<=0)))
+          throw Error(meta[key].label+pick(" · проверь числа и раздели повторы пробелом."," · check the numbers and separate readings with spaces."));
+        n=series.reduce((a,b)=>a+b,0)/series.length;
+        if(series.length>1)(visit.repeats??={})[key]=series;
+      }else n=numberInput(form,"obs:"+key);
       if (n !== undefined) {
         visit.obs[key] = n;
         const sigmaField = form.elements.namedItem("sigma:"+key);

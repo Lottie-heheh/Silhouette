@@ -41,6 +41,10 @@ async function suite(run,log){
    async function trial(scenario={},extra={},seed=45){
      const result=await run({profile,visits,keys,scenario:{horizon:24,trainingRate:0,...scenario},...extra},seed);
      runs++;
+     for(const [key,c] of Object.entries(result.contributions63)){
+        const d=result.points.at(-1).values[key][1]-result.points[0].values[key][1];
+        require(diff(Object.values(c.terms).reduce((a,b)=>a+b,0),d),'accounting '+key);
+     }
      const series=result.points.map(p=>{
        const v={};
        for(const key of extra.keys||keys){
@@ -116,6 +120,48 @@ async function suite(run,log){
     assert.equal(msg.status,200,JSON.stringify(msg.value.error));
     return msg.value;
   };
+  const rawApp=embedded("offline-app");
+  const check62=rawApp.slice(rawApp.indexOf('async function evaluate62'),rawApp.indexOf('function showForecast()'));
+  const api62=Function('pick','fmt',check62+'\nreturn {evaluate62,renderTiming62}')((a,b)=>a,n=>String(n));
+  const records=fixture||{profile:{referenceDate:"2025-01-01",hrtDate:"2025-01-01",referenceWeight:75,age:26,height:178},scenario:{},visits:['01-01','02-05','03-30'].map((m,i)=>({date:'2025-'+m,weight:75,obs:{bust:90+i,underbust:85}}))};
+  const subset=records.visits.filter(v=>v.obs.bust!=null&&v.obs.underbust!=null).map(v=>({date:v.date,mid:v.obs.bust-v.obs.underbust}));
+  const k62="breast_difference";
+  const f62=await run({...records,keys:[k62,"bust","underbust","breast_volume_ml"]},45);
+  const panel=api62.renderTiming62(f62.timing62);
+  assert.ok(!/NaN|undefined|Infinity/.test(panel)&&panel.includes('90%')&&panel.split('<svg').length===3);
+  assert.ok(f62.timing62.pairs===subset.length);
+  const errors=await api62.evaluate62(records,subset,k62,{aborted:false},(i,n)=>{},async (v,_,keys)=>{
+    assert.ok(v.visits.length<records.visits.length);
+    return await run({...v,keys},45);
+  });
+  const n62=Math.min(13,subset.length);
+  assert.equal(errors.length,n62*(n62-1)/2);
+  console.log("Timing panel and replay passed",errors.length);
+  if(fixture){
+    for(const group of [errors.filter(x=>x.next),errors.filter(x=>x.days>=30),errors]){
+      console.log(group.length,...['error','baseline'].map(k=>group.reduce((s,x)=>s+Math.abs(x[k]),0)/group.length));
+    }
+    for(const key of ['difference','volume']){
+      const {path,...rest}=f62.timing62[key];console.log(key,JSON.stringify(rest));
+    }
+    console.log(JSON.stringify(f62.points.at(-1)));
+    return;
+  }
+  const direct=await run({...records,scenario:{...records.scenario,tapeMode:'mechanistic'},keys:['waist','hip','bust']},45);
+  for(const key of ['waist','hip']){
+    assert.ok(Math.abs(direct.contributions63[key].terms.calibration)<1e-8);
+    assert.ok(!('journal' in direct.contributions63[key].terms));
+  }
+  for(const en of [false,true]){
+    const label=JSON.parse(embedded(en?"offline-meta-en":"offline-meta"));
+    const render=Function('pick','fmt','meta','fmtUnits','acc',check62+'\nreturn renderTissues63')((a,b)=>en?b:a,n=>String(n),label,k=>label[k].unit,s=>s);
+    for(const k of ['waist','hip','bust']){
+        const html=render(direct.contributions63[k],k);
+        assert.ok(html.includes('component63')&&!/NaN|undefined|Infinity/.test(html));
+        if(en)assert.ok(!/[А-Яа-яЁё]/u.test(html));
+    }
+  }
+  console.log('PASS tissue-only mode and both contribution panels');
   await suite(run,console.log);
   for(const en of [false,true]){
   const raw=embedded("offline-app");

@@ -48,6 +48,11 @@ function make(en){
  for(const [a,b] of [[ru,en],[en,ru]]){
   const d=a.api.demo();delete d.example;d.profile.forecastOrigin=d.visits[2].date;
   const keys=d.visitFields=Object.keys(a.meta).filter(k=>a.meta[k].sigma);assert.equal(keys.length,44);
+  d.scenario.familyShift=.5;
+  d.visits[2].repeats={waist:[81,81.1,81.2],hip:[99.1,99.1]};
+  const badRepeat=structuredClone(d);
+  badRepeat.visits[2].repeats.waist=[1,2];
+  assert.throws(()=>a.api.validate(badRepeat,a.meta));
   d.visits[2].sigma={hip:.8};d.visits[1].fields=['hip','waist','hrtMonths'];d.visits[1].hrtMonths=3;
   const old=a.api.demo();
   delete old.scenario.progesteroneStartMonth;delete old.scenario.progesteroneBasis;
