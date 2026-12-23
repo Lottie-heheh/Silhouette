@@ -1,3 +1,4 @@
+
 const manifestText = {
   ru: {
     title: "Манифест",
@@ -176,167 +177,13 @@ async function offlineFetch(path, options = {}) {
 }
 
 if(releaseLanguage==="ru"){
-const scoreDot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
-const vector = n => Array(n).fill(0);
-
-function referenceMoments(rows, columns, dimension) {
-  const values = rows.filter(row => columns.every(i => Number.isFinite(row[i])))
-    .map(row => ({weight: row[0], x: columns.map(i => row[i])}));
-  const weight = values.reduce((sum, row) => sum + row.weight, 0);
-  const weight2 = values.reduce((sum, row) => sum + row.weight ** 2, 0);
-  const effective = weight ** 2 / weight2;
-  if (effective <= dimension + 2 || !Number.isFinite(effective)) return null;
-  const mean = vector(dimension);
-  for (const row of values) row.x.forEach((v, i) => { mean[i] += v * row.weight / weight; });
-  const cov = Array.from({length: dimension}, () => vector(dimension));
-  for (const row of values) {
-    const residual = row.x.map((v, i) => v - mean[i]);
-    const factor = row.weight / (weight - weight2 / weight);
-    residual.forEach((a, i) => residual.forEach((b, j) => { cov[i][j] += factor * a * b; }));
-  }
-  return {values, weight, effective, mean, cov};
-}
-
-// Solve a symmetric positive definite system by a diagonally scaled Cholesky factorization.
-function scoreSolve(cov, rhs) {
-  const n = rhs.length;
-  const sd = rhs.map((_, i) => Math.sqrt(cov[i][i]));
-  const lower = rhs.map(() => vector(n));
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j <= i; j++) {
-      const value = cov[i][j] / (sd[i] * sd[j]) - scoreDot(lower[i], lower[j]);
-      if (i === j && !(value > 1e-10)) return null;
-      lower[i][j] = i === j ? Math.sqrt(value) : value / lower[j][j];
-    }
-  }
-  const y = vector(n);
-  const x = vector(n);
-  for (let i = 0; i < n; i++) y[i] = (rhs[i] / sd[i] - scoreDot(lower[i], y)) / lower[i][i];
-  for (let i = n - 1; i >= 0; i--) {
-    let residual = y[i];
-    for (let j = i + 1; j < n; j++) residual -= lower[j][i] * x[j];
-    x[i] = residual / lower[i][i];
-  }
-  return x.map((v, i) => v / sd[i]);
-}
-
-function scoreAuc(male, female) {
-  let total = 0, strictlyBelow = 0, first = 0;
-  for (const row of female) {
-    while (first < male.length && male[first].score < row.score) strictlyBelow += male[first++].weight;
-    let tied = 0;
-    for (let i = first; i < male.length && male[i].score === row.score; i++) tied += male[i].weight;
-    total += row.weight * (strictlyBelow + tied / 2);
-  }
-  return total;
-}
+/* score7 */
 
 function empiricalDensity(rows, deviation, effective) {
   const bandwidth = Math.max(.02, 1.06 * deviation * effective ** -.2);
   const denominator = bandwidth * Math.sqrt(2 * Math.PI);
   return x => rows.reduce((sum, row) =>
     sum + row.weight * Math.exp(-.5 * ((x - row.score) / bandwidth) ** 2), 0) / denominator;
-}
-
-
-// Join already aligned columns from build_score_reference (one row per NHANES participant).
-function combineReferences(ref) {
-  const keys=[...new Set(Object.values(ref).flatMap(c=>c.keys))];
-  const base=ref.nhanes;
-  let index=0;
-  const groups=base.groups.map(rows=>rows.map(row=>[...row,...base.scanColumns[index++]]));
-  if(index!==base.scanColumns.length) throw Error("NHANES record mismatch");
-  return {keys, studies:[ref.ansur1,ref.ansur2,{keys:ref.dxa.keys,groups}]};
-}
-
-function protocolBlocks(study,fields,controls) {
-  const columns=fields.map(k=>study.keys.indexOf(k)+1);
-  const controlColumns=controls.map(k=>study.keys.indexOf(k)+1);
-  const patterns=new Map();
-  study.groups.forEach((rows,sex)=>{
-    for (const row of rows) {
-      if(!controlColumns.every(i=>i>0 && row[i]>0)) continue;
-      const ids=columns.flatMap((col,j)=>col && row[col]>0 ? [j] : []);
-      if(!ids.length)continue;
-      const key=ids.join(",");
-      if(!patterns.has(key))patterns.set(key,{ids,groups:[[],[]]});
-      patterns.get(key).groups[sex].push([row[0],...ids.map(j=>Math.log(row[columns[j]])),...controlColumns.map(i=>Math.log(row[i]))]);
-    }
-  });
-  const result=[];
-  for(const {ids,groups} of patterns.values()){
-    const n=ids.length,size=n+controls.length;
-    const raw=groups.map(rows=>referenceMoments(rows,Array.from({length:size},(_,i)=>i+1),size));
-    if(raw.includes(null))continue;
-    const pooled=raw[0].cov.map((row,i)=>row.map((v,j)=>(v+raw[1].cov[i][j])/2));
-    const controlCov=pooled.slice(n).map(row=>row.slice(n));
-    const slopes=pooled.slice(0,n).map(row=>scoreSolve(controlCov,row.slice(n)));
-    if(slopes.includes(null))continue;
-    const residual=x=>slopes.map((beta,i)=>x[i]-scoreDot(beta,x.slice(n)));
-    const [a,b]=raw.map(g=>residual(g.mean));
-    const mid=a.map((v,i)=>(v+b[i])/2);
-    const scale=slopes.map((beta,i)=>Math.sqrt(Math.max(1e-10,pooled[i][i]-scoreDot(beta,pooled[i].slice(n)))));
-    const standard=x=>residual(x).map((v,i)=>(v-mid[i])/scale[i]);
-    const gap=b.map((v,i)=>(v-a[i])/scale[i]);
-    const count=groups[0].length+groups[1].length;
-    const samples=raw.map(g=>g.values.map(row=>({x:standard(row.x),weight:row.weight/g.weight})));
-    result.push({ids,raw,count,standard,gap,samples});
-  }
-  return result;
-}
-
-// One regularised Fisher direction for the entire reference. Each observation
-// contributes only its own measured features. Protocol shares match for both groups.
-function fitReferenceScore(cohort,fields,controls) {
-  if(!fields.length)return null;
-  const studies=cohort.studies||[cohort];
-  const blocks=studies.flatMap(s=>protocolBlocks(s,fields,controls));
-  const n=fields.length,total=blocks.reduce((sum,b)=>sum+b.count,0);
-  if(!total)return null;
-  const cov=Array.from({length:n},()=>vector(n)),gap=vector(n);
-  for(const block of blocks){
-    const {ids,samples}=block;
-    block.share=block.count/total;
-    ids.forEach((id,i)=>gap[id]+=block.share*block.gap[i]);
-    samples.forEach((rows,sex)=>{
-      const sign=sex===0?-.5:.5;
-      for(const row of rows){
-        const w=.5*block.share*row.weight;
-        const residual=row.x.map((v,i)=>v-sign*block.gap[i]);
-        for(let i=0;i<ids.length;i++){
-          const target=cov[ids[i]],factor=residual[i]*w;
-          for(let j=0;j<ids.length;j++)target[ids[j]]+=factor*residual[j];
-        }
-      }
-    });
-  }
-  cov.forEach((row,i)=>row[i]+=.10);
-  const direction=scoreSolve(cov,gap);
-  if(!direction)return null;
-  const distance=scoreDot(direction,gap);
-  if(!(distance>=.25))return null;
-  const axis=direction.map(v=>2*v/distance);
-  const apply=(block,x)=>block.ids.reduce((s,id,i)=>s+axis[id]*x[i],0);
-  const project=(x,values)=>{
-    if(![...x,...values].every(v=>Number.isFinite(v)&&v>0))return null;
-    const logs=values.map(Math.log);
-    return blocks.reduce((sum,b)=>sum+b.share*apply(b,b.standard([...b.ids.map(id=>Math.log(x[id])),...logs])),0);
-  };
-  const distributions=[0,1].map(sex=>{
-    const rows=blocks.flatMap(b=>b.samples[sex].map(row=>({
-      score:apply(b,row.x),weight:row.weight*b.share
-    }))).sort((a,b)=>a.score-b.score);
-    const sd=Math.sqrt(rows.reduce((sum,r)=>sum+r.weight*(r.score-(sex?1:-1))**2,0));
-    const effective=1/rows.reduce((sum,r)=>sum+r.weight**2,0);
-    return {rows,sd,count:rows.length,density:empiricalDensity(rows,sd,effective)};
-  });
-  const ranges=controls.map((_,j)=>blocks.flatMap(b=>b.raw.map(g=>{
-    const values=g.values.map(r=>r.x[b.ids.length+j]);
-    return [Math.min(...values),Math.max(...values)];
-  })));
-  const outside=values=>controls.filter((_,i)=>ranges[i].some(([lo,hi])=>Math.log(values[i])<lo || Math.log(values[i])>hi));
-  return {project,distributions,outside,auc:scoreAuc(...distributions.map(g=>g.rows)),
-    used:new Set(blocks.flatMap(b=>b.ids.map(i=>fields[i])))};
 }
 
 function interpolateScore(points, date) {
@@ -351,233 +198,38 @@ function interpolateScore(points, date) {
   return left.mid + t * (right.mid - left.mid);
 }
 
-
-
-// All five share one set of people. Never reconstruct individual covariance from marginal tables.
-const INDEX_METHODS={
-  mean4:"Среднее четырёх", silhouette:"Силуэт", extended:"Расширенный силуэт",
-  morph:"Морфология · LDA", nonlinear:"Нелинейный индекс"
-};
-const INDEX_KEYS="height_cm weight_kg age_years bmi bust underbust waist abdomen hip upper_hip shoulder_width shoulder_girth biacromial hip_breadth chest_breadth chest_depth buttock_depth thigh_proximal waist_breadth_navel waist_depth_navel sitting_height wrist".split(" ");
-const indexText={
-  mean4:"Среднее четырёх новых индексов на общей шкале. Каждый даёт 25%. Исходный score исключён. В расчёт входит экспериментальный нелинейный индекс.",
-  silhouette:"Silhouette Score. Талия / ягодицы −40%, обхват плеч / ягодицы −35%, грудь / под грудью +25%. Веса заданы как гипотеза.",
-  extended:"Extended Silhouette Score. Талия / ягодицы −30%, ширина плеч / ширина бёдер −25%, грудь / под грудью +20%, под грудью / рост −10%, длина ног / рост +10%, верхние бёдра / талия +5%. Веса заданы как гипотеза.",
-  morph:"Morphological Score. Линейный дискриминантный анализ учитывает различия средних и ковариацию мерок внутри групп. По умолчанию поправка удаляет линейную связь с возрастом, ростом и ИМТ.",
-  nonlinear:"Nonlinear Perceptual Score. Экспериментальная формула учитывает совместное влияние груди и грудной клетки, плеч и таза. Данных о том, как люди оценивают изображения, в обучении нет."
-};
-let ldaAdjusted=true, selectedIndex="mean4";
-const indexMean=a=>a.reduce((s,v)=>s+v,0)/a.length;
-function indexStats(a){
-  const mean=indexMean(a);
-  return {mean,sd:Math.sqrt(indexMean(a.map(x=>(x-mean)**2)))};
-}
-function indexRatios(x){
-  return [x.waist/x.hip,x.shoulder_girth/x.hip,x.bust/x.underbust,x.shoulder_width/x.hip_breadth,
-    x.underbust/x.height_cm,1-x.sitting_height/x.height_cm,x.upper_hip/x.waist,x.chest_breadth/x.height_cm];
-}
-function indexLda(groups,fields,adjust){
-  const controls=adjust?["age_years","height_cm","bmi"]:[];
-  const keys=[...controls,...fields], n=controls.length;
-  const [a,b]=groups.map(g=>referenceMoments(g.map(x=>[1,...keys.map(k=>x[k])]),keys.map((_,i)=>i+1),keys.length));
-  const cov=a.cov.map((row,i)=>row.map((v,j)=>
-    (v*(a.weight-1)+b.cov[i][j]*(b.weight-1))/(a.weight+b.weight-2)));
-  const cc=cov.slice(0,n).map(row=>row.slice(0,n));
-  const slope=fields.map((_,i)=>n?scoreSolve(cc,cov[n+i].slice(0,n)):[]);
-  const residual=v=>slope.map((s,i)=>v[i+n]-scoreDot(s,v));
-  const within=slope.map((s,i)=>fields.map((_,j)=>
-    (cov[n+i][n+j]-scoreDot(s,cov[n+j]))*(i===j?1.01:1)));
-  const w=scoreSolve(within,residual(b.mean.map((v,i)=>v-a.mean[i])));
-  if(!w) throw Error("Для этих мерок не удалось оценить коэффициенты LDA.");
-  return x=>scoreDot(w,residual(keys.map(k=>x[k])));
-}
-function indexCalibration(ref,fields,adjust,missing=[]){
-  const groups=ref.groups.map((g,j)=>g.map((row,i)=>{
-    const x=Object.fromEntries(ref.keys.map((k,c)=>[k,row[c+1]]));
-    x.age_years=ref.ages[j][i]; x.bmi=x.weight_kg/(x.height_cm/100)**2;
-    x.upper_hip=(x.abdomen+x.hip)/2;
-    return x;
-  }));
-  const all=groups.flat();
-  // Estimate width elasticities within each group; never use the group label
-  // of a user. A common regression intercept is applied to missing widths.
-  function widthModel(num,den){
-    const log=x=>Math.log(x[den]/x.height_cm),out=x=>Math.log(x[num]/x.height_cm);
-    let xy=0,xx=0;
-    for(const g of groups){
-      const a=indexMean(g.map(log)),b=indexMean(g.map(out));
-      for(const row of g){xy+=(log(row)-a)*(out(row)-b);xx+=(log(row)-a)**2;}
-    }
-    const slope=xy/xx;
-    const intercept=indexMean(all.map(row=>out(row)-slope*log(row)));
-    return {slope,estimate:x=>x.height_cm*Math.exp(intercept+slope*log(x))};
-  }
-  const proxy={hip_breadth:widthModel("hip_breadth","hip"),chest_breadth:widthModel("chest_breadth","underbust")};
-  const sitting=indexMean(all.map(row=>row.sitting_height/row.height_cm));
-  proxy.sitting_height={slope:0,estimate:x=>x.height_cm*sitting};
-  for(const k of missing)for(const x of all)x[k]=proxy[k].estimate(x);
-  const ratios=all.map(indexRatios);
-  const stats=ratios[0].map((_,i)=>indexStats(ratios.map(r=>r[i])));
-  const lda=indexLda(groups,fields,adjust);
-  function raw(x){
-    const [w,s,b,p,u,l,h,c]=indexRatios(x).map((v,i)=>stats[i].sd<1e-8?0:(v-stats[i].mean)/stats[i].sd);
-    const t=Math.tanh;
-    return {silhouette:-.4*w-.35*s+.25*b,extended:-.3*w-.25*p+.2*b-.1*u+.1*l+.05*h,
-      morph:lda(x),nonlinear:-.35*t(w)-.25*t(p)*(1+.12*t(s))+.28*t(b)*(1-.18*t(c))-.12*t(s)};
-  }
-  const scores=groups.map(g=>g.map(raw));
-  const bounds=Object.keys(scores[0][0]).map(k=>[k,...scores.map(g=>indexMean(g.map(x=>x[k])))]);
-  function normalize(r){
-    const out=Object.fromEntries(bounds.map(([k,a,b])=>[k,(2*r[k]-a-b)/(b-a)]));
-    out.mean4=indexMean(Object.values(out));
-    return out;
-  }
-  const normalized=scores.map(g=>g.map(normalize));
-
-  return {normalized,project:x=>normalize(raw(x)),proxy};
-}
-function makeIndexSet(reference,forecast,person,adjust){
-  const ref=reference.ansur1;
-  const visits=person.visits.filter(v=>v.date<=forecast.origin).sort((a,b)=>a.date.localeCompare(b.date));
-  const last=k=>visits.filter(v=>v.obs?.[k]>0).at(-1);
-  const valid=k=>forecast.points.every(p=>p.values[k]?.[1]>0);
-  const secondary=["waist_depth_navel","waist_breadth_navel"];
-  const fields=ref.keys.filter(k=>["height_cm","weight_kg"].includes(k)?!adjust:
-    secondary.includes(k)?!!last(k):valid(k)||!!last(k));
-
-  const proxies={hip_breadth:"hip",chest_breadth:"underbust",sitting_height:"height_cm"};
-  const missing=Object.keys(proxies).filter(k=>!valid(k)&&!last(k));
-  const cal=indexCalibration(ref,fields,adjust,missing);
-  const needed=new Set();
-  const timeline=forecast.points.map(p=>{
-    const x=Object.fromEntries(INDEX_KEYS.map(k=>[k,p.values[k]?.[1]]));
-    x.height_cm ||= person.profile.height;
-    x.age_years ||= Number(person.profile.age)+(Date.parse(p.date)-Date.parse(person.profile.referenceDate))/31557600000;
-    x.bmi=x.weight_kg/(x.height_cm/100)**2;
-    for(const k of ref.keys){
-      if(valid(k)||proxies[k]) continue;
-      if(last(k)) x[k]=last(k).obs[k];
-    }
-    for(const [k,base] of Object.entries(proxies)){
-      if(valid(k)) continue;
-      const v=last(k);
-      if(!v){needed.add(k);x[k]=cal.proxy[k].estimate(x);}
-      else if(k==="sitting_height") x[k]=v.obs[k];
-      else x[k]=v.obs[k]*(x[base]/(v.obs[base]||forecast.points[0].values[base][1]))**cal.proxy[k].slope;
-    }
-    if(!last("upper_hip")||!x.upper_hip){x.upper_hip=(x.hip+x.abdomen)/2;needed.add("upper_hip");}
-    return {date:p.date,scores:cal.project(x)};
-  });
-  const result={fields,needed:[...needed],elasticity:cal.proxy.hip_breadth.slope};
-  for(const k of Object.keys(INDEX_METHODS)){
-    const points=timeline.map(({date,scores})=>({date,mid:scores[k]}));
-    result[k]={points:points.every(p=>Number.isFinite(p.mid))?points:[],fit(){
-      const distributions=cal.normalized.map(g=>{
-        const values=g.map(r=>r[k]),{sd}=indexStats(values);
-        const rows=values.map(score=>({score,weight:1/g.length})).sort((a,b)=>a.score-b.score);
-        return {count:g.length,rows,sd,density:empiricalDensity(rows,sd,g.length)};
-      });
-      return {distributions,auc:scoreAuc(...distributions.map(g=>g.rows))};
-    }};
-  }
-  return result;
-}
-function indexHelp(set,meta){
-  return `<p>Общая база новых индексов — 3 981 человек из ANSUR I (1988). Это военная выборка США. В остальных наборах нет полного сочетания мерок. Средние мужской и женской групп равны −1 и +1. Значения могут выходить за эти границы. Шкала не измеряет идентичность или эффективность ГТ.</p>
-  <p>Отношения стандартизированы по всей выборке. Знак показывает направление связи. Для каждой даты берём медианы отдельных мерок. Между датами индексы меняются линейно.</p>
-  <p>Длина ног приближённо равна росту за вычетом роста сидя. В ANSUR I верхний обхват бёдер заменён средним обхватов живота и ягодиц. Если личной мерки верхних бёдер нет, используем то же приближение. Если ширину бёдер приходится восстанавливать по обхвату, используется связь из ANSUR I. При постоянном росте изменение обхвата на 1% даёт примерно ${fmt(set.elasticity,2)}% изменения ширины. Это поперечная зависимость, её перенос во времени остаётся гипотезой. При отсутствии мерки ширины или роста сидя одинаковое приближение применяется и к тебе, и к референсным группам. Если рост сидя неизвестен, вклад длины ног нейтрален. Прочие разовые мерки без прогноза фиксируются на последнем значении.</p>
-  ${Object.values(indexText).map(t=>`<p>${t}</p>`).join("")}
-  <p>Мерки LDA · ${set.fields.map(k=>meta[k].label).join(", ")}. Для устойчивости к диагонали ковариации добавлен 1% дисперсии каждого признака. AUC описывает разделение групп на той же выборке, на которой построена шкала.</p>
-  <p>В нелинейной формуле T — гиперболический тангенс стандартизированного отношения. Коэффициенты заданы вручную. Формула равна −0,35 T(талия/ягодицы) − 0,25 T(ширина плеч/ширина бёдер) × [1 + 0,12 T(обхват плеч/ягодицы)] + 0,28 T(грудь/под грудью) × [1 − 0,18 T(ширина грудной клетки/рост)] − 0,12 T(обхват плеч/ягодицы).</p>`;
-}
-
-
-const scoreNames = {
-  ansur1: "ANSUR I · 1988",
-  ansur2: "ANSUR II · 2010–2012",
-  nhanes: "NHANES · 2017–2018",
-  dxa: "NHANES · DXA · 2017–2018",
-};
-const scoreSources = {
-  ansur1: ["https://www.openlab.psu.edu/datasets/ansur/"],
-  ansur2: ["https://www.openlab.psu.edu/datasets/ansur2/"],
-  nhanes: ["https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/BMX_J.htm"],
-  dxa: ["https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/DXX_J.htm",
-        "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/DXXAG_J.htm"],
-};
-
-const scorePreferences = {source:"combined", height:true, weight:true, excluded:new Set(["fat_pct","bone_mineral_kg","waist_breadth_navel","waist_depth_navel","appendicular_lean_soft_kg","android_gynoid_fat_ratio","dxa_vat_kg"])};
-
 const scoreCopy = {
   ru: {
-    title: "Антропометрический score",
+    title: "Пропорции тела",
     intro: "Посмотри, где мерки из прогноза находятся относительно двух референсных групп.",
     forecast: "К прогнозам",
     loading: "Загружаем прогноз и выборки…",
     date: "Дата прогноза",
-    reference: "Референсная выборка",
-    height: "Сравнивать при одинаковом росте",
-    combined: "Общая · ANSUR I + II и NHANES",
-    weight: "Учитывать вес на каждой дате",
-    fields: "Мерки, которые входят в score",
-    missing: "Без прогноза на всём горизонте",
     male: "Мужская выборка",
     female: "Женская выборка",
     marker: "Твой прогноз",
     densities: "Распределения на выбранную дату",
     change: "Как меняется score",
     details: "Score по датам прогноза",
-    source: "Источники выбранной выборки",
-    mainSource: "Протокол и данные",
-    regionalSource: "Региональные данные DXA",
-    method: "Как считается score",
-    notes: "Мерки на каждой дате сравниваются по одной шкале Фишера с регуляризацией. Средние двух групп равны −1 и +1. Промежуточные точки интерполируются. Это описание пропорций. Значение может выходить за обе границы.",
-    conditions: "Рост и вес используются только для поправки на размер тела. Если поставить галочку, из логарифма каждой мерки вычитается типичная зависимость от выбранного параметра на эту дату. Изменения пропорций по-прежнему влияют на score.",
-    scope: "Общая выборка объединяет два обследования военнослужащих ANSUR и гражданское обследование NHANES. Данные DXA присоединены к записям NHANES без дубликатов. Вклад каждого протокола зависит от числа подходящих записей. Внутри NHANES учитываются обследовательные веса. Вклад отсутствующей мерки равен нулю. По умолчанию исключены состав тела и восстановленные размеры сечения живота, чтобы не считать их отдельными прямыми замерами. Малые группы с неполным набором данных могут выпадать. Сравнение не измеряет результативность ГТ.",
-    invalid: "Для выбранных мерок шкала неустойчива или группы слишком слабо разделяются. Попробуй добавить мерки или убрать фиксацию.",
-    empty: "Выбери хотя бы одну мерку, чтобы построить шкалу.",
-    auc: "Разделение групп (AUC)",
-    weak: "Распределения сильно перекрываются. Score по этому набору мерок трудно интерпретировать.",
-    outside: "За пределами наблюдаемого диапазона хотя бы одной группы",
-    noData: "Выбери референс и мерки, чтобы построить график.",
+    noData: "Для расчёта Score недостаточно мерок.",
     trends: "Динамика score по датам прогноза",
     axis: "Score",
-    analogy: "Методика Bonepill",
   },
   en: {
-    title: "Anthropometric score",
+    title: "Body proportions",
     intro: "See where your forecast measurements fall relative to two reference groups.",
     forecast: "Forecast settings",
     loading: "Loading forecasts and reference data…",
     date: "Forecast date",
-    reference: "Reference dataset",
-    height: "Compare at the same height",
-    combined: "Combined · ANSUR I + II and NHANES",
-    weight: "Adjust for weight on each date",
-    fields: "Measurements included in the score",
-    missing: "No forecast across the full period",
     male: "Male reference group",
     female: "Female reference group",
     marker: "Your forecast",
     densities: "Distributions on the selected date",
     change: "Score over time",
     details: "Scores on forecast dates",
-    source: "Sources for this dataset",
-    mainSource: "Protocol and data",
-    regionalSource: "Regional DXA data",
-    method: "How the score is calculated",
-    notes: "A single regularised Fisher scale compares the available measurements. The two group means are −1 and +1. Intermediate dates use linear interpolation. Values can lie beyond both anchors.",
-    conditions: "Height and weight are used only for size adjustment. When enabled, the model removes the typical log-linear relationship between each measurement and the selected control on each date. Proportion changes can still change the score.",
-    scope: "The combined reference pools two US military surveys with civilian NHANES records. DXA results are linked to NHANES without duplicate participants. Each protocol contributes by eligible sample count, with survey weights within NHANES. Missing measurements contribute zero. Small incomplete subgroups may be omitted. This comparison does not measure HRT effectiveness.",
-    invalid: "The scale is unstable or the groups are too close for these measurements. Try including more measurements or removing a control.",
-    empty: "Select at least one measurement to build the scale.",
-    auc: "Group separation (AUC)",
-    weak: "The distributions overlap substantially. Scores based on these measurements are hard to interpret.",
-    outside: "Outside the observed range of at least one group",
-    noData: "Select a dataset and measurements to draw the chart.",
+    noData: "Insufficient measurements for Score.",
     trends: "Score trajectory by forecast date",
     axis: "Score",
-    analogy: "Bonepill methodology",
   },
 };
 
@@ -618,10 +270,9 @@ async function renderScore(root, options) {
   const status = root.querySelector(".score-status");
   let reference, forecast, scoreKeys;
   try {
-    const raw = await readReference();
-    reference = {combined:combineReferences(raw),...raw};
+    reference = await readReference();
     if (signal.aborted) return;
-    scoreKeys=[...new Set([...INDEX_KEYS,...Object.values(reference).flatMap(cohort => cohort.keys)])];
+    scoreKeys=scoreKeys7(reference);
     forecast=await calculate(scoreKeys,signal);
     if (signal.aborted) return;
   } catch (error) {
@@ -631,20 +282,11 @@ async function renderScore(root, options) {
 
   status.outerHTML = `<div class="stack score-layout">
     <section class="card score-controls">
-      <div class="score-inputs">
-        <label class="field"><span>Метод оценки</span><select id="score-method"><option value="legacy">Исходный score · 5.4</option>${Object.entries(INDEX_METHODS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
-        <label class="field"><span>${copy.reference}</span><select id="score-reference">
-          ${Object.entries({combined:copy.combined,...scoreNames}).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
-        <label class="field"><span>${copy.date}</span><input id="score-date" type="date" required></label>
-      </div>
-      <label class="check" id="adjust-line"><input type="checkbox" id="lda-adjust"> Учесть возраст, рост и ИМТ в LDA</label>
-      <p class="hint" id="index-description"></p>
-      <div id="method-values"></div>
-      <div class="score-controls-checks">
-        <label class="check"><input id="score-height" type="checkbox" checked> ${copy.height}</label>
-        <label class="check"><input id="score-weight" type="checkbox"> ${copy.weight}</label>
-      </div>
-      <details><summary>${copy.fields}</summary><div id="score-fields" class="score-fields"></div><p id="score-missing" class="hint"></p></details>
+      <label class="field"><span>${copy.date}</span><input id="score-date" type="date" required></label>
+      <h3>Вклад в Score, баллы</h3>
+      <div id="score-parts" class="score-parts7"></div>
+      <p class="hint" id="index-description">Талия и плечи сравниваются с бёдрами, грудь — с обхватом под грудью. Сумма трёх вкладов даёт Score.</p>
+
     </section>
     <section class="card chart-card">
       <header class="chart-head"><div><h2>${copy.densities}</h2><p id="score-subtitle"></p></div>
@@ -666,70 +308,51 @@ async function renderScore(root, options) {
       <div id="comparison56" aria-live="polite"></div>
       <details><summary>${copy.details}</summary><div id="score-table" class="table-wrap"></div></details>
     </section>
-    <section class="prose"><details id="new-notes"><summary>Формулы, мерки и ограничения</summary><div id="new-help"></div></details><details id="old-notes"><summary>${copy.method}</summary>
-      <p>${copy.notes}</p><p>${copy.conditions}</p><p>${copy.scope}</p>
-      <p><a href="https://bonepill.io/about" target="_blank" rel="noopener noreferrer">${copy.analogy}</a></p></details>
+    <section class="prose"><details id="new-notes"><summary>Формулы, мерки и ограничения</summary><div id="new-help"></div></details>
+
+
       <p id="score-sources"></p>
     </section>
   </div>`;
   const get = id => root.querySelector("#" + id);
-  const method=get("score-method");
-  if(Object.hasOwn(INDEX_METHODS,options.method)||options.method==="legacy") selectedIndex=options.method;
-  method.value=selectedIndex;
-  let cache;
-  get("lda-adjust").checked=ldaAdjusted;
-  get("lda-adjust").onchange=e=>{ldaAdjusted=e.target.checked;cache=null;refit()};
-  method.onchange=()=>{selectedIndex=method.value;refit()};
-  get("method-values").onclick=e=>{
-    const button=e.target.closest("[data-index]");
-    if(button){method.value=button.dataset.index;method.onchange();}
-  };
+
   const date = get("score-date");
-  const source = get("score-reference");
-  const heights = get("score-height");
-  const weights = get("score-weight");
+
   const origin = forecast.points[0];
   const last = forecast.points.at(-1);
   const med = (point, key) => point.values[key]?.[1];
   date.min = origin.date;
   date.max = last.date;
   date.value = selectedDate >= date.min && selectedDate <= date.max ? selectedDate : date.max;
-  heights.disabled = !Number.isFinite(med(origin, "height_cm"));
-  heights.checked = !heights.disabled && scorePreferences.height;
-  weights.disabled = !Number.isFinite(med(origin, "weight_kg"));
-  weights.checked = !weights.disabled && scorePreferences.weight;
-  source.value = scorePreferences.source;
-  const {excluded} = scorePreferences;
-  let points = [], fitted, controls56=[], fields56=[], alternatives=[], variants=[], comparisonError="";
+  const set=makeIndexSet(reference,forecast,options.person);
+  const points=set.visual.points, fitted=points.length?set.visual.fit():null;
+  let alternatives=[], variants=[], comparisonError="";
+
+  optimizer7(root,reference,forecast,scoreKeys,signal);
   const s56=options.person.scenario;
   const plans=[];
   if(s56.weightMode!=="stable"){
     const kg=origin.values.weight_kg[1];
     const held=s56.weightMode==="schedule"?{weightMode:"schedule",weightSchedule:s56.weightSchedule.map(t=>({...t,weight:kg}))}:{weightMode:"stable"};
-    plans.push({label:"При стартовом весе",effect:"План веса",color:"#a7e4c4",settings:held});
+    plans.push({label:"При стартовом весе",effect:"План веса",color:"#9ed0bc",settings:held});
   }
   if(s56.trainingRate>0||s56.trainingSchedule.some(t=>t.rate>0)){
     plans.push({label:"Без новых тренировок",effect:"Тренировки",color:"#83b9ff",settings:{trainingRate:0,trainingSchedule:s56.trainingSchedule.map(t=>({...t,rate:0}))}});
   }
-  function refreshComparisons(){
-    alternatives=variants.map(v=>{
-      const series=method.value==="legacy"?v.f.points.map(p=>({date:p.date,mid:fitted?.project(fields56.map(k=>med(p,k)),controls56.map(k=>med(p,k)))})):
-        v.results[Number(ldaAdjusted)][method.value].points;
-      return {...v,points:series};
-    }).filter(v=>v.points.length&&v.points.every(p=>Number.isFinite(p.mid)));
-  }
+  function refreshComparisons(){alternatives=variants.filter(v=>v.points.length)}
+
   function describe(value){
     const show=n=>n==null?"—":(n>0?"+":"")+fmt(n,3);
     const at=(f,k)=>interpolateScore(f.points.map(p=>({date:p.date,mid:med(p,k)})),date.value);
     const box=get("comparison56");
-    get("scenario-colors").innerHTML=alternatives.length?[{label:"Мой план",color:"#cfb1ff"},...alternatives].map(v=>`<span><i style="background:${v.color}"></i>${v.label}</span>`).join(""):"";
+    get("scenario-colors").innerHTML=alternatives.length?[{label:"Мой план",color:"#e6afb5"},...alternatives].map(v=>`<span><i style="background:${v.color}"></i>${v.label}</span>`).join(""):"";
     get("position56").textContent="";
     if(value==null){box.innerHTML="";return;}
     const female=fitted.distributions[1];
     const rank=female.rows.reduce((t,r)=>t+(r.score<value?r.weight:r.score===value ? .5*r.weight : 0),0)*100;
     const label=rank>99.9?">99,9":rank<.1?"<0,1":fmt(rank,1);
-    get("position56").textContent=(method.value==="legacy"&&source.value==="combined"?"В общей базе разные наборы мерок, поэтому персональный процентиль не показан.":`Доля женской группы с меньшим значением индекса — ${label}%.`)+" +1 — среднее женской группы. Это не максимум и не вероятность того, как тебя воспримут.";
-    const metrics=["weight_kg","fat_pct","waist","hip","shoulder_girth","shoulder_width","bust","underbust"];
+    get("position56").textContent=`Доля женской группы с меньшим значением индекса — ${label}%.`+" +1 — среднее женской группы. Это не максимум и не вероятность того, как тебя воспримут.";
+    const metrics=["weight_kg","waist","hip","shoulder_girth","bust","underbust"];
     const row=(name,x,others,digits=2)=>`<tr><td>${name}</td><td>${fmt(x,digits)}</td>${others.map(n=>`<td>${fmt(n,digits)}</td>`).join("")}</tr>`;
     box.innerHTML=`<h3>Из чего складывается изменение</h3><p class="hint">${dateLabel(date.value,true)} · С начала прогноза ${show(value-points[0].mid)}</p>
       ${alternatives.length?`<div class="cards">${alternatives.map(v=>`<div class="stat"><small>${v.effect} · разница</small><strong>${show(value-interpolateScore(v.points,date.value))}</strong></div>`).join("")}</div>`:""}
@@ -737,7 +360,7 @@ async function renderScore(root, options) {
       <div class="table-wrap"><table><thead><tr><th>Показатель</th><th>На старте</th><th>Мой план</th>${alternatives.map(v=>`<th>${v.label}</th>`).join("")}</tr></thead><tbody>
       ${row("Индекс",points[0].mid,[value,...alternatives.map(v=>interpolateScore(v.points,date.value))],3)}
       ${metrics.map(k=>row(meta[k].label+" · "+meta[k].unit,med(origin,k),[at(forecast,k),...alternatives.map(v=>at(v.f,k))])).join("")}</tbody></table></div>
-      <p class="hint">Обхват плеч измеряют вокруг обеих рук и корпуса на уровне дельтовидных мышц. Для ширины плеч нужны крайние наружные точки этих мышц. Ширину между костными точками вводи в отдельное поле.</p>`;
+      <p class="hint">Для плеч используется обхват на уровне дельтовидных мышц. Ширина плеч в Score не входит.</p>`;
   }
   const chart = attachChart(root.querySelector("canvas"), root.querySelector(".chart-tip"), () => ({
     series:[{label:copy.marker, points},...alternatives], unit:"", placeholder:copy.noData, selectedDate:date.value,
@@ -750,72 +373,24 @@ async function renderScore(root, options) {
     get("score-value").textContent = value == null ? "—" : (value > 0 ? "+" : "") + fmt(value, 3);
     get("score-subtitle").textContent = dateLabel(date.value, true);
     get("score-density").innerHTML = value == null ? "" : scoreDensityPlot(fitted, value, points, copy);
-    get("method-values").innerHTML=method.value==="legacy"?"":Object.entries(INDEX_METHODS).map(([k,v])=>{
-      const series=cache[k].points;
-      const n=series.length?interpolateScore(series,date.value):null;
-      return `<button type="button" aria-pressed="${method.value===k}" data-index="${k}"><small>${v}</small><strong>${n==null?"—":fmt(n,3)}</strong></button>`;
+    get("score-parts").innerHTML=SCORE_TERMS.map(({weight},i)=>{
+      const part=interpolateScore(points.map(p=>({date:p.date,mid:p.parts[i]})),date.value);
+      const label=["Талия","Плечи","Грудь"][i];
+      return `<div><small>${label} · ${Math.round(100*weight)}%</small><strong>${part==null?"—":(part>0?"+":"")+fmt(part,3)}</strong></div>`;
     }).join("");
+
     describe(value);chart.draw();
   }
-  function refit() {
-    const k=method.value, isNew=k!=="legacy";
-    for(const el of [source.parentElement,root.querySelector(".score-controls-checks"),get("score-fields").closest("details"),get("old-notes")]) el.hidden=isNew;
-    get("adjust-line").hidden=!(k==="mean4"||k==="morph");
-    get("new-notes").hidden=!isNew;
-    get("index-description").hidden=!isNew;
-    if(isNew){
-      cache ||= makeIndexSet(reference,forecast,options.person,ldaAdjusted);
-      points=cache[k].points;
-      fitted=points.length?cache[k].fit():null;
-      get("index-description").textContent=indexText[k];
-      get("new-help").innerHTML=indexHelp(cache,meta);
-      get("score-male").textContent="(n = 1 773)";
-      get("score-female").textContent="(n = 2 208)";
-      get("score-fit-note").textContent=fitted?`ANSUR I · Средние групп −1 и +1 · AUC на исходной выборке ${fmt(fitted.auc,3)}`:"Недостаточно данных для индекса.";
-      const used=cache.needed.filter(f=>k==="mean4"||k==="extended"&&f!=="chest_breadth"||k==="nonlinear"&&["chest_breadth","hip_breadth"].includes(f));
-      get("score-warning").textContent=(used.length?"Приближённо оценены "+used.map(f=>meta[f].label.toLowerCase()).join(", ")+". ":"")+
-        (["mean4","extended"].includes(k)?"В референсе верхний обхват бёдер приближённо оценён по животу и ягодицам. ":"")+"Индекс не определяет, как тебя воспринимают люди.";
-      get("score-sources").innerHTML=`<a href="${scoreSources.ansur1[0]}" target="_blank" rel="noopener noreferrer">ANSUR I · 1988</a> · 3 981 человек. Только здесь есть совместные мерки груди, под грудью и ширины бёдер.`;
-      finishScore();return;
-    }
-    const cohort = reference[source.value];
-    const available = cohort.keys.filter(key => forecast.points.every(point => Number.isFinite(med(point, key)) && med(point,key)>0));
-    const controls = [];
-    if (heights.checked) controls.push("height_cm");
-    if (weights.checked) controls.push("weight_kg");
-    const choices = available.filter(key => !["height_cm","weight_kg"].includes(key));
-    const fields = choices.filter(key => !excluded.has(key));
-    get("score-fields").innerHTML = choices.map(key =>
-      `<label class="check"><input type="checkbox" value="${key}" ${excluded.has(key) ? "" : "checked"}> ${meta[key].label}</label>`).join("");
-    const missing = cohort.keys.filter(key => !available.includes(key));
-    get("score-missing").textContent = missing.length ? `${copy.missing} · ${missing.map(key => meta[key].label).join(", ")}` : "";
-    const urls = source.value==="combined" ? Object.values(scoreSources).flat() : scoreSources[source.value];
-    get("score-sources").innerHTML = `${copy.source} · ${urls.map((url, i) =>
-      `<a href="${url}" target="_blank" rel="noopener noreferrer">${source.value==="combined" ? ["ANSUR I","ANSUR II","NHANES","DXA","DXA · AG"][i] : i ? copy.regionalSource : copy.mainSource}</a>`).join(" · ")}`;
-    fields56=fields;controls56=controls;
-    fitted = fitReferenceScore(cohort, fields, controls);
-    const cv = p=>controls.map(k=>med(p,k));
-    const fv = p=>fields.map(k=>med(p,k));
-    points = fitted ? forecast.points.map(p=>({date:p.date,mid:fitted.project(fv(p),cv(p))})) : [];
-    get("score-male").textContent = fitted ? `(n = ${fmt(fitted.distributions[0].count, 0)})` : "";
-    get("score-female").textContent = fitted ? `(n = ${fmt(fitted.distributions[1].count, 0)})` : "";
-    get("score-fit-note").textContent = fitted ? `${copy.auc} · ${fmt(fitted.auc, 5)}` : "";
-    const warnings = [];
-    if (!fitted) warnings.push(fields.length ? copy.invalid : copy.empty);
-    if (fitted?.auc < .75) warnings.push(copy.weak);
-    if (fitted && fields.includes("bust") &&
-        fitted.project(fv(origin).map((v,i)=>v+Number(fields[i]==="bust")),cv(origin)) < fitted.project(fv(origin),cv(origin))) {
-      warnings.push(document.documentElement.lang === "en"
-        ? "With these correlated measurements, increasing bust alone lowers this score. It does not measure treatment progress."
-        : "При этом сочетании связанных мерок увеличение только обхвата груди снижает score. Оценивать по нему успех ГТ нельзя.");
-    }
-    const outside = fitted ? [...new Set(forecast.points.flatMap(p=>fitted.outside(cv(p))))] : [];
-    if(outside.length) warnings.push(copy.outside+" · "+outside.map(k=>meta[k].label).join(", "));
-    const unavailable = fitted ? fields.filter(k=>!fitted.used.has(k)) : [];
-    if(unavailable.length) warnings.push((document.documentElement.lang==="en" ? "Insufficient data" : "Недостаточно данных")+" · "+unavailable.map(k=>meta[k].label).join(", "));
-    get("score-warning").textContent = warnings.join(" ");
+  function refit(){
+    get("score-male").textContent="(n = 1 773)";
+    get("score-female").textContent="(n = 2 208)";
+    get("score-fit-note").textContent=fitted?"ANSUR I · Средние значения групп −1 и +1.":"Недостаточно данных для Score.";
+    get("score-warning").textContent=set.needed.length?"Часть мерок оценена по модели или предыдущим записям. "+set.needed.map(k=>meta[k].label).join(", "):"";
+    get("new-help").textContent="По каждой паре обхватов берём логарифм отношения и приводим к шкале ANSUR I. Чтобы вклад крайних значений рос медленнее, применяем 0,8 × tanh(z) + 0,2 × z. Снова приводим средние групп к −1 и +1 и умножаем на вес компонента. Веса и насыщение выбраны для модели. На оценках целых фигур формула не проверена.";
+    get("score-sources").innerHTML='<a href="https://www.openlab.psu.edu/datasets/ansur/" target="_blank" rel="noopener noreferrer">ANSUR I · 1988</a> · <a href="https://doi.org/10.1016/j.paid.2013.10.015" target="_blank" rel="noopener noreferrer">Fink et al. (2014)</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/6668535/" target="_blank" rel="noopener noreferrer">Lippa (1983)</a>';
     finishScore();
   }
+
   function finishScore(){
     refreshComparisons();
     get("score-table").innerHTML = points.length ? `<table><thead><tr><th>${copy.date}</th><th>${copy.axis}</th></tr></thead>
@@ -825,17 +400,8 @@ async function renderScore(root, options) {
     updateDate();
   }
 
-  source.onchange = () => { scorePreferences.source = source.value; refit(); };
-  weights.onchange = () => { scorePreferences.weight = weights.checked; refit(); };
-  heights.onchange = () => { scorePreferences.height = heights.checked; refit(); };
   date.oninput = updateDate;
-  get("score-fields").onchange = ({target}) => {
-    if (target.checked) excluded.delete(target.value);
-    else excluded.add(target.value);
-    const key = target.value;
-    refit();
-    get("score-fields").querySelector(`[value="${key}"]`)?.focus();
-  };
+
   get("score-table").onclick = ({target}) => {
     const button = target.closest("[data-date]");
     if (button) { date.value = button.dataset.date; updateDate(); }
@@ -845,8 +411,8 @@ async function renderScore(root, options) {
     try{
       const f=await calculate(scoreKeys,signal,plan.settings);
       if(signal.aborted)return;
-      const results=[false,true].map(adj=>makeIndexSet(reference,f,options.person,adj));
-      variants.push({...plan,f,results});
+      variants.push({...plan,f,points:makeIndexSet(reference,f,options.person).visual.points});
+
     }catch(error){
       if(signal.aborted)return;
       comparisonError="Часть вариантов недоступна на выбранном горизонте.";
@@ -862,11 +428,11 @@ const dateLabel = (date, full = false) => new Intl.DateTimeFormat("ru", {
   day: full ? "numeric" : undefined, month: "short", year: "numeric", timeZone: "UTC"
 }).format(new Date(time(date)));
 
-function attachChart(canvas, tooltip, data) {
+function plotBase7(canvas, tooltip, data) {
   let hit = [];
-  let colors = ["#cfb1ff", "#f3a8cd", "#a7e4c4", "#91c5ff", "#ffcb98"];
+  let colors = ["#e6afb5", "#9ec9e5", "#9ed0bc", "#91c5ff", "#ffcb98"];
   function draw() {
-    const {series, unit, interval, placeholder, selectedDate} = data();
+    const {series, unit, interval, placeholder, selectedDate, dataRange} = data();
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -878,7 +444,7 @@ function attachChart(canvas, tooltip, data) {
     hit = [];
     c.font = "11px system-ui, sans-serif";
     if (!all.length) {
-      c.fillStyle = "#b7adbf"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillStyle = "#bec1c6"; c.textAlign = "center"; c.textBaseline = "middle";
       const words = placeholder.split(" ");
       const rows = [""];
       for (const word of words) {
@@ -890,13 +456,15 @@ function attachChart(canvas, tooltip, data) {
       return;
     }
     const dates = all.map(p => time(p.date));
-    const minX = Math.min(...dates), maxX = Math.max(...dates);
+    const minX = dataRange?.[0] ?? Math.min(...dates), maxX = dataRange?.[1] ?? Math.max(...dates);
     let minY = Infinity, maxY = -Infinity;
     for (const row of all) {
       minY = Math.min(minY, (interval ? row.lo : null) ?? row.mid);
       maxY = Math.max(maxY, (interval ? row.hi : null) ?? row.mid);
     }
-    const spread = maxY - minY || Math.max(Math.abs(minY) * .06, .2);
+    const minSpan=["см","cm","kg","кг","%"].includes(unit)?2:.02;
+    if(maxY-minY<minSpan){const mid=(maxY+minY)/2;minY=mid-minSpan/2;maxY=mid+minSpan/2;}
+    const spread=maxY-minY;
     minY -= spread * .12; maxY += spread * .12;
     const xx = date => maxX === minX ? (area.left + area.right) / 2 : area.left + (time(date) - minX) / (maxX - minX) * (area.right - area.left);
     const yy = value => area.bottom - (value - minY) / (maxY - minY) * (area.bottom - area.top);
@@ -904,9 +472,9 @@ function attachChart(canvas, tooltip, data) {
     for (let i = 0; i <= 4; i++) {
       const value = minY + (maxY - minY) * i / 4;
       const y = yy(value);
-      c.strokeStyle = "#302b3a"; c.lineWidth = 1;
+      c.strokeStyle = "#393c40"; c.lineWidth = 1;
       c.beginPath(); c.moveTo(area.left, y); c.lineTo(area.right, y); c.stroke();
-      c.fillStyle = "#a398ae"; c.fillText(fmt(value, spread < .02 ? 4 : spread < 2 ? 2 : 1), area.left - 8, y);
+      c.fillStyle = "#b4b8be"; c.fillText(fmt(value, spread < .02 ? 4 : spread < 2 ? 2 : 1), area.left - 8, y);
     }
     c.textAlign = "center"; c.textBaseline = "top";
     const ticks = minX === maxX ? 1 : width < 410 ? 3 : 5;
@@ -930,42 +498,23 @@ function attachChart(canvas, tooltip, data) {
       if (interval && band.length > 1) {
         c.beginPath(); band.forEach((p, i) => i ? c.lineTo(xx(p.date), yy(p.hi)) : c.moveTo(xx(p.date), yy(p.hi)));
         [...band].reverse().forEach(p => c.lineTo(xx(p.date), yy(p.lo)));
-        c.closePath(); c.fillStyle = "#b18fef36"; c.fill();
+        c.closePath(); c.fillStyle = "#e6afb52e"; c.fill();
       }
       c.beginPath(); c.strokeStyle = color; c.lineWidth = line.observed ? 1.5 : 2.5;
-      if (line.observed) c.setLineDash([4, 4]);
+      if (line.estimated) c.setLineDash([6, 5]);
       points.forEach((p, i) => i ? c.lineTo(xx(p.date), yy(p.mid)) : c.moveTo(xx(p.date), yy(p.mid)));
       c.stroke(); c.setLineDash([]);
       points.forEach(p => {
         const x = xx(p.date), y = yy(p.mid);
         if (line.observed || points.length === 1) {
-          c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fillStyle = color; c.fill();
+          c.beginPath(); c.arc(x,y,4,0,Math.PI*2); c.fillStyle=p.suggested?"#202225":color;c.fill();c.strokeStyle=color;c.stroke();
         }
         hit.push({x, y, p, color, label:line.label, unit});
       });
     });
   }
-  function hover(event) {
-    const rect = canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left, y = event.clientY - rect.top;
-    const nearest = hit.reduce((best, item) => {
-      const distance = Math.hypot(item.x - x, item.y - y);
-      return distance < best.distance ? {distance, item} : best;
-    }, {distance: 28}).item;
-    tooltip.hidden = !nearest;
-    if (!nearest) return;
-    const {p,label,unit} = nearest;
-    tooltip.textContent = `${dateLabel(p.date, true)} · ${label}: ${fmt(p.mid, 2)} ${unit}`;
-    tooltip.style.left = `${Math.max(3, Math.min(nearest.x + 10, rect.width - tooltip.offsetWidth - 3))}px`;
-    tooltip.style.top = `${Math.max(2, nearest.y - 34)}px`;
-  }
-  canvas.addEventListener("pointermove", hover);
-  canvas.addEventListener("pointerleave", () => { tooltip.hidden = true; });
-  const observer = new ResizeObserver(draw);
-  observer.observe(canvas);
-  return {draw, destroy: () => observer.disconnect()};
+  return {draw, hits:()=>hit};
 }
-
 const key = "silhouette-anthropometry-v1";
 const blank = () => ({
   version: 1,
@@ -1026,6 +575,7 @@ function validate(data, metadata) {
     const input = data.profile[key];
     if (typeof input === "number" || typeof input === "string") v.profile[key] = input;
   }
+  if(data.profile.neverTrained===true)v.profile.neverTrained=true;
   v.scenario = scenarioFrom(data.scenario);
   v.visitFields = visitFieldsFrom(data.visitFields, metadata);
   const names = new Set();
@@ -1064,6 +614,7 @@ function validate(data, metadata) {
     }
     copy.fields = visitFieldsFrom(visit.fields, metadata);
     copy.sigma = Object.fromEntries(Object.entries(visit.sigma ?? {}).filter(([k,val]) => metadata[k]?.sigma && Number.isFinite(val) && val > 0));
+    if(["previous","next","between"].includes(visit.weightSource))copy.weightSource=visit.weightSource;
     v.visits.push(copy);
   }
   v.visits.sort((a,b) => a.date.localeCompare(b.date));
@@ -1075,7 +626,7 @@ function load(metadata) {
   let raw;
   try { raw = localStorage.getItem(key); }
   catch { return blank(); }
-  if (!raw) return demo();
+  if (!raw) return blank();
   try { return validate(JSON.parse(raw), metadata); }
   catch { return blank(); }
 }
@@ -1097,8 +648,11 @@ const pick=(ru,en)=>englishRelease?en:ru;
 function renderSources(data) {
   const groups=[...new Set(data.primary.map(r=>r.group))];
   const link=([title,url])=>referenceLink({title,url});
-  const [report,...archive]=data.docs;
+  const [report,scoreReport,...archive]=data.docs;
   return `<section class="card reader">
+  <h2>Score · 7.0</h2>
+  <p>${pick("Талия 40%, обхват плеч 18%, грудь 42%. Источники помогают выбрать признаки. Точные веса и насыщение заданы в проекте.","Waist 40%, shoulder girth 18%, bust 42%. Studies informed the choice of features. Weights and saturation are project assumptions.")}</p>
+  <p>${link(scoreReport)}</p>
   <h2>${pick("Как проверяли 6.3","How version 6.3 was tested")}</h2>
   <p>${pick("Проверили 13 механизмов в трёх планах и отдельно сравнили вклад тканей, групповой калибровки и журнала. По 21 участнице средняя абсолютная ошибка на три месяца при неизменном весе составила 2,10 см для талии и 2,24 см для бёдер. Для бёдер повтор последней мерки дал меньшую среднюю ошибку.","We tested 13 mechanisms under three plans and compared tissue, group and journal effects. Across 21 participants, three-month mean absolute errors at constant planned weight were 2.10 cm for waist and 2.24 cm for hips. Repeating the last hip measurement gave a lower mean error.")}</p>
   <p>${link(report)}</p>
@@ -1134,7 +688,7 @@ const main = document.querySelector("main");
 const dialog = document.querySelector("#dialog");
 const tabs = ["waist", "hip", "bust", "underbust", "shoulder_girth", "shoulder_width", "weight_kg", "fat_pct"];
 const tapeKeys = ["waist", "hip", "abdomen", "waist_nhanes"];
-const pages = {forecast:"Прогнозы", journal:"Анкеты", profile:"Личные данные и планы", score:"Антропометрический score", guide:"Руководство", sources:"Источники"};
+const pages = englishRelease?{home:"Home",journal:"Measurements",forecast:"Forecast",profile:"My plan",score:"Body proportions",guide:"How to use",sources:"About",research:"Forecast details"}:{home:"Главная",journal:"Замеры",forecast:"Прогноз",profile:"Мой план",score:"Пропорции тела",guide:"Как пользоваться",sources:"О модели",research:"Разбор прогноза"};
 const fmtUnits = key => meta[key].unit;
 const acc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today = () => {
@@ -1186,9 +740,10 @@ function metricOptions(include) {
 }
 let checkTask62;
 function route() {
+  stopTour7(); clearTimeout(debounce);
   checkTask62?.abort();checkTask62=null;
   const [next, selectedDate, method] = location.hash.slice(1).split("/");
-  page = Object.hasOwn(pages, next) ? next : "forecast";
+  page = Object.hasOwn(pages, next) ? next : "home";
   request?.abort(); requestToken++; chart?.destroy(); chart = null;
   document.querySelector("#breadcrumb").textContent = "Личное пространство / " + pages[page];
   document.querySelectorAll("nav a").forEach(a => {
@@ -1196,39 +751,42 @@ function route() {
     else a.removeAttribute("aria-current");
   });
   document.title = `${pages[page]} · Силуэт`;
-  if (page === "forecast") renderForecast();
+  wireHelp7();
+  if(page==="home") home7();
+  if(isForecast7()) renderForecast();
   if (page === "journal") renderJournal();
   if (page === "profile") renderProfilePage();
   if (page === "score") {
+    if(!ready7())return need7();
     request = new AbortController();
     renderScore(main, {meta, hero, banner:demoBanner(), selectedDate, method,person:data, signal:request.signal,
       calculate:(keys, signal, override={}) => calculate({...data,scenario:{...data.scenario,...override}}, signal, keys), readReference:loadScoreReference});
     main.querySelector("#start-own")?.addEventListener("click", () => confirmOwn());
   }
-  if (page === "guide") main.innerHTML = guide;
+  if (page === "guide") {main.innerHTML = guide;atlasLinks7(main.firstElementChild)}
   if (page === "sources") {
-    main.innerHTML = hero("Источники", "Какие данные использует «Силуэт» и где проверить расчёты.") +
+    main.innerHTML = hero("О модели", "Какие данные использует «Силуэт» и где проверить расчёты.") +
       '<section class="prose" id="source-list" aria-live="polite"></section>';
-    showSources();
+    main.querySelector(".hero").insertAdjacentHTML("afterend",researchLink7());showSources();
   }
 }
 
 function renderProfile() {
   const p = data.profile;
-  const origins = [["","Последняя анкета автоматически"], ...[...data.visits].reverse().map(v =>
+  const origins = [["","Последний замер автоматически"], ...[...data.visits].reverse().map(v =>
     [v.date, `${dateLabel(v.date,true)} · ${fmt(v.weight,1)} кг`])];
   const s=data.scenario;
   return `<form id="plan-form" class="stack personal">
-    <section class="card"><header><h2><i>01</i> Исходные данные</h2><p>Возраст и вес относятся к исходной дате. Прогноз начинается с выбранной анкеты.</p></header>
+    <section class="card"><header><h2><i>01</i> Исходные данные</h2><p>Возраст и вес относятся к исходной дате. Прогноз начинается с выбранного замера.</p></header>
     <div class="form"><div class="fields">
-    ${field("referenceDate","Дата исходных данных",p.referenceDate,'type="date" required',"Дата не позже начала ГТ и первой анкеты.")}
+    ${field("referenceDate","Дата исходных данных",p.referenceDate,'type="date" required',"Дата не позже начала ГТ и первого замера.")}
 ${field("age","Возраст на исходную дату, лет",p.age,'type="number" step="any" min="18" max="70" required')}
 ${field("height","Рост, см",p.height,'type="number" step="any" min="130" max="220" required')}
 ${field("referenceWeight","Исходный вес, кг",p.referenceWeight,'type="number" step="any" min="20" max="350"',"Можно пропустить, если вес до ГТ неизвестен.")}
-    </div>${select("forecastOrigin","Анкета, от которой строится прогноз",p.forecastOrigin ?? "",origins)}
-    <p class="hint">В расчёт входят только анкеты до выбранной даты включительно. Сроки планов считаются от неё.</p></div></section>
+    </div>${select("forecastOrigin","Начало прогноза",p.forecastOrigin ?? "",origins)}
+    <p class="hint">В расчёт входят только замеры до выбранной даты включительно. Сроки планов считаются от неё.</p></div></section>
     <section class="card"><header><h2><i>02</i> Гормональная терапия</h2></header>
-      <div class="form"><div class="fields">${field("hrtDate","Дата начала ГТ",p.hrtDate,'type="date"',"Если даты нет, месяцы ГТ можно вписать в анкетах.")}<div class="stack">${check("continueHrt","Продолжение ГТ",s.continueHrt)}${check("progesterone","Сценарий с прогестероном",s.progesterone)}</div></div>
+      <div class="form"><div class="fields">${field("hrtDate","Дата начала ГТ",p.hrtDate,'type="date"',"Если даты нет, месяцы ГТ можно вписать в замерах.")}<div class="stack">${check("continueHrt","Продолжение ГТ",s.continueHrt)}${check("progesterone","Сценарий с прогестероном",s.progesterone)}</div></div>
       <div id="progesterone-options" data-basis="${s.progesteroneBasis === "plateau" ? "plateau" : "year"}">
         ${field("progesteroneStartMonth","Через сколько месяцев ГТ начать",s.progesteroneStartMonth,'type="number" min="0" max="732" step="any" required',"0 — с первого дня ГТ. Срок отсчитывается от начала ГТ, даже если ты ведёшь журнал давно.")}
         <p class="hint" data-early hidden>Старт до года ГТ в этом исследовании не проверяли.</p>
@@ -1244,12 +802,12 @@ ${field("referenceWeight","Исходный вес, кг",p.referenceWeight,'typ
       </div>
     </div></section>
     <section class="card"><header><h2><i>03</i> Вес</h2></header>
-    <div class="form">${select("weightMode","Траектория веса",s.weightMode,[["stable","Вес стартовой анкеты"],["target","Заданный вес к концу прогноза"],["schedule","Вес по месяцам"],["model","Условная траектория модели"]])}
+    <div class="form">${select("weightMode","Траектория веса",s.weightMode,[["stable","Вес стартового замера"],["target","Заданный вес к концу плана"],["schedule","Вес по месяцам"],["model","Условная траектория модели"]])}
         <div id="target-weight">${field("targetWeight","Вес к концу, кг",s.targetWeight,'type="number" step="any" min="20" max="350" required')}</div>
         <div id="weight-plan"><p class="hint">Между точками вес меняется плавно. После последней точки сохраняется её значение.</p>${planEditor("weight",s.weightSchedule)}</div>
 </div></section>
     <section class="card"><header><h2><i>04</i> Тренировки</h2></header>
-    <div class="form"><h3>До начала прогноза</h3><div class="fields">${field("trainingDate","Дата начала тренировок",p.trainingDate,'type="date"',"Накопленный стаж также можно указать в анкете.")}${select("trainingFocus","Фокус тренировок до прогноза",p.trainingFocus,[["balanced","Всё тело"],["lower","Нижняя часть тела"]])}${field("pastTrainingRate","Средний темп тренировок до прогноза",p.pastTrainingRate ?? .5,'type="number" step="any" min="0" max="1" required',"1 — один эквивалентный месяц за календарный, 0,5 — половина.")}
+    <div class="form"><h3>До начала прогноза</h3><div class="fields"><div class="history-choice7">${check("neverTrained","Не тренировалась",p.neverTrained)}${field("trainingDate","Дата начала тренировок",p.trainingDate,'type="date"',"Накопленный стаж также можно указать в записи.")}</div>${select("trainingFocus","Фокус тренировок до прогноза",p.trainingFocus,[["balanced","Всё тело"],["lower","Нижняя часть тела"]])}${field("pastTrainingRate","Средний темп тренировок до прогноза",p.pastTrainingRate ?? .5,'type="number" step="any" min="0" max="1" required',"1 — один эквивалентный месяц за календарный, 0,5 — половина.")}
     </div><h3>В будущем</h3><div class="fields">${select("futureFocus","Фокус в будущем",s.futureFocus ?? "inherit",[["inherit","Как до прогноза"],["balanced","Всё тело"],["lower","Нижняя часть тела"]])}${field("trainingRate","Темп на старте прогноза",s.trainingRate,'type="number" min="0" max="1" step="any" required',"0 — пауза, 0,5 — полмесяца стажа за месяц, 1 — полный месяц. Это условный темп прогресса. Число подходов и рабочие веса задаются отдельно от модели.")}</div><p class="hint">Фокус на низ даёт основной стимул ягодицам и ногам. Для рук и верха корпуса остаётся 12% от условного локального максимума. Выбор действует с начала прогноза.</p>${planEditor("training",s.trainingSchedule)}
     </div></section>
     <div class="actions plan-save"><button class="button primary" type="submit">Сохранить данные и планы</button><a href="#forecast">К прогнозам</a></div>
@@ -1275,10 +833,14 @@ function demoBanner() {
   return data.example ? '<p class="message demo-banner">Открыт демонстрационный журнал с вымышленными данными. <button class="button subtle" id="start-own">Создать мой журнал</button></p>' : "";
 }
 function renderProfilePage() {
-  main.innerHTML = hero("Личные данные и планы", "Задай исходную точку и условия, которые будут действовать в текущем сценарии.") +
+  main.innerHTML = hero("Мой план", "Задай исходную точку и условия, которые будут действовать в текущем сценарии.") +
     demoBanner() + renderProfile();
+  main.querySelector("#target-weight").parentNode.insertAdjacentHTML("afterbegin",field("deadline",pick("Срок плана, мес.","Plan length, months"),data.scenario.horizon,'type="number" step="1" min="1" max="60" required',pick("Срок достижения цели и подбора веса. Масштаб графика его не меняет.","Time to target and weight search. Chart zoom never changes it.")));
+  main.insertAdjacentHTML("beforeend",`<details class="card scenarios"><summary>${pick("Сценарии и расчёт","Scenarios and model")}</summary>${renderForecastSettings()}</details>`);
+  setupForecastSettings();
   main.querySelector("#start-own")?.addEventListener("click",()=>confirmOwn());
   const form = main.querySelector("#plan-form");
+  trainingChoice7(form);
   const controls = form.elements;
   const progArea=form.querySelector("#progesterone-options");
   const progDetails=progArea.querySelector("details");
@@ -1341,7 +903,7 @@ function renderProfilePage() {
   }
   form.onsubmit = async event => {
     event.preventDefault();
-    const scenario = {...data.scenario, weightMode:controls.weightMode.value,
+    const scenario = {...data.scenario, horizon:numberInput(form,"deadline"), weightMode:controls.weightMode.value,
       targetWeight:numberInput(form,"targetWeight") ?? "", weightSchedule:stages("weight"),
       futureFocus:controls.futureFocus.value, trainingRate:numberInput(form,"trainingRate"), trainingSchedule:stages("training"),
       continueHrt:controls.continueHrt.checked, progesterone:controls.progesterone.checked,
@@ -1358,8 +920,9 @@ function renderProfilePage() {
       forecastOrigin:form.elements.forecastOrigin.value, age:numberInput(form,"age"), height:numberInput(form,"height"),
       referenceWeight:numberInput(form,"referenceWeight") ?? "", trainingFocus:form.elements.trainingFocus.value,
       trainingDate:form.elements.trainingDate.value, pastTrainingRate:numberInput(form,"pastTrainingRate") }};
+    saveTraining7(form,candidate.profile);
     if(data.example && ["height","age","referenceDate","referenceWeight"].some(k=>String(candidate.profile[k])!==String(data.profile[k]))){
-      if(!confirm("Изменилась исходная точка примера. Создать личный журнал с этими данными и планами без вымышленных анкет?")) return;
+      if(!confirm("Изменилась исходная точка примера. Создать личный журнал с этими данными и планами без примеров?")) return;
       candidate.example=false;candidate.visits=[];candidate.profile.forecastOrigin="";
     }
     await commit(candidate,form,"Данные и планы сохранены");
@@ -1396,14 +959,14 @@ function setupForecastSettings() {
     const {tapeMode, band, spatial} = form.elements;
     Object.assign(data.scenario, {familyShift:Number(form.elements.familyShift.value),tapeMode:tapeMode.value, band:band.value, spatial:spatial.value});
     if (!data.scenario.spatial && meta[metric].group === "Пространственная модель") metric = "waist";
-    persist(); renderForecast();
+    persist(); route();
   };
   saved.onchange = () => {
     if (saved.value === "") { remove.disabled = true; activeScenario = ""; return; }
     activeScenario = saved.value;
     const entry = data.savedScenarios[Number(activeScenario)];
-    data.scenario = scenarioFrom(entry.settings);
-    persist(); renderForecast(); notice(`Сценарий «${entry.name}» загружен`);
+    data.scenario = scenarioFrom(entry.settings);viewMonths7=null;result=null;
+    persist(); route(); notice(`Сценарий «${entry.name}» загружен`);
   };
   main.querySelector("#save-scenario").onclick = () => {
     const current = activeScenario === "" ? "" : data.savedScenarios[Number(activeScenario)].name;
@@ -1420,18 +983,18 @@ function setupForecastSettings() {
       if (index < 0) index = data.savedScenarios.length;
       data.savedScenarios[index] = {name,settings:scenarioFrom(data.scenario)};
       activeScenario = String(index);
-      persist(); dialog.close(); renderForecast(); notice("Сценарий сохранён");
+      persist(); dialog.close(); route(); notice("Сценарий сохранён");
     };
   };
   remove.onclick = () => {
     if (activeScenario === "" || !confirm("Удалить сохранённый сценарий? Текущие параметры останутся в прогнозе.")) return;
     data.savedScenarios.splice(Number(activeScenario),1);
     activeScenario = "";
-    persist(); renderForecast(); notice("Сценарий удалён");
+    persist(); route(); notice("Сценарий удалён");
   };
 }
 
-const FORECAST_INDICES={...INDEX_METHODS,legacy:"Исходный score · 5.4"};
+const FORECAST_INDICES=INDEX_METHODS;
 const legacyKeys=["waist_nhanes","arm_girth_nhanes","fat_pct","bone_mineral_kg","appendicular_lean_soft_kg","android_gynoid_fat_ratio","dxa_vat_kg"];
 let showBand=false, shelf="Основные";
 function forecastGroups(){
@@ -1444,40 +1007,33 @@ function forecastGroups(){
   return groups;
 }
 async function addIndices(current,person){
-  const set=makeIndexSet(await loadScoreReference(),current,person,ldaAdjusted);
+  const set=makeIndexSet(await loadScoreReference(),current,person);
   for(const k of Object.keys(INDEX_METHODS)){
     current.points.forEach((p,i)=>{p.values[k]=[null,set[k].points[i]?.mid??null,null]});
   }
   current.approx=set.needed;
-  const raw=await loadScoreReference();
-  const cohort=scorePreferences.source==="combined"?combineReferences(raw):raw[scorePreferences.source];
-  const available=cohort.keys.filter(k=>current.points.every(p=>p.values[k]?.[1]>0));
-  const controls=["height_cm","weight_kg"].filter((k,i)=>available.includes(k)&&(i?scorePreferences.weight:scorePreferences.height));
-  const fields=available.filter(k=>!["height_cm","weight_kg"].includes(k)&&!scorePreferences.excluded.has(k));
-  const fit=fitReferenceScore(cohort,fields,controls);
-  for(const p of current.points){
-    const value=k=>p.values[k]?.[1];
-    p.values.legacy=[null,fit?.project(fields.map(value),controls.map(value))??null,null];
-  }
+
 }
 function renderForecast(){
+  if(!ready7())return need7();
+  if(!viewMonths7)viewMonths7=data.scenario.horizon;
   const s=data.scenario;
   if(!s.spatial && meta[metric].group==="Пространственная модель") metric="waist";
   const groups=forecastGroups();
   shelf=Object.keys(groups).find(g=>groups[g].includes(metric))||"Основные";
   result=null;
-  main.innerHTML=hero("Прогнозы","Выбери группу, показатель и срок от стартовой анкеты.",'<a href="#profile" class="button">Изменить планы</a>')+demoBanner()+
+  main.innerHTML=hero("Прогноз","Выбери показатель и период просмотра.",'<a href="#profile" class="button">Изменить планы</a>')+demoBanner()+
     `<div class="stack"><section class="card chart-card outlook">
     <div id="shelves" aria-label="Группа показателей">${Object.keys(groups).map(g=>`<button data-group="${g}">${g}</button>`).join("")}</div>
     <div class="tabs" id="metric-row" aria-label="Показатели"></div>
     <header class="chart-head"><div><h2 id="metric-title"></h2><p id="chart-subtitle"></p></div>
-    <div class="range" aria-label="Срок прогноза">${[1,3,6,12,24,36,60].map(h=>`<button data-horizon="${h}" aria-pressed="${s.horizon===h}">${h} мес.</button>`).join("")}</div></header>
+    <div class="range" aria-label="Срок прогноза">${[...new Set([1,3,6,12,24,36,60,data.scenario.horizon])].sort((a,b)=>a-b).map(h=>`<button data-horizon="${h}" aria-pressed="${viewMonths7===h}">${h} мес.</button>`).join("")}</div></header>
     <div class="cards" id="forecast-stats"></div>
     ${chartHTML}
     <div class="legend"><span><i></i><b id="trace-name"></b></span><span id="observed-label"><i class="point"></i>Личные замеры</span>
-      <label id="interval-wrap" class="check"><input type="checkbox" id="interval-check" ${showBand?"checked":""}>Показать интервал P5–P95</label>
-      <label id="adjust-wrap" class="check"><input type="checkbox" id="forecast-adjust" ${ldaAdjusted?"checked":""}>Учесть возраст, рост и ИМТ в LDA</label>
-      <span id="held-label" hidden><i style="background:#a7e4c4"></i><b id="held-text"></b></span>
+      <label id="interval-wrap" class="check"><input type="checkbox" id="interval-check" ${showBand?"checked":""}>Возможный разброс</label>
+
+      <span id="held-label" hidden><i style="background:#9ed0bc"></i><b id="held-text"></b></span>
       <a id="open-score"></a></div>
     <p class="hint" id="index-hint"></p>
     <details id="structure63" hidden><summary>${pick("Из чего складывается изменение","What drives the change")}</summary><div id="parts63"></div></details>
@@ -1489,14 +1045,14 @@ function renderForecast(){
     <p id="forecast-status" class="status-line" role="status"></p>
     <details><summary>Значения по датам</summary><div id="quantile-table" class="table-wrap"></div></details>
     </section>
-    <details class="card scenarios"><summary>Сохранённые сценарии</summary>${renderForecastSettings()}</details>
+
     <p class="hint">Исследовательская модель для взрослых. <a href="#guide">Как читать прогноз</a></p></div>`;
   main.querySelector("#start-own")?.addEventListener("click",()=>confirmOwn());
-  setupForecastSettings();
+  arrangeForecast7();
   main.querySelectorAll("[data-horizon]").forEach(b=>b.onclick=()=>{
-    s.horizon=+b.dataset.horizon;
+    viewMonths7=+b.dataset.horizon;
     main.querySelectorAll("[data-horizon]").forEach(x=>x.setAttribute("aria-pressed",x===b));
-    result=null;showForecast();persist();updateForecast();
+    result=null;chart?.reset?.();showForecast();updateForecast();
   });
   const row=main.querySelector("#metric-row");
   function paintShelf(){
@@ -1509,28 +1065,25 @@ function renderForecast(){
   });
   row.onclick=e=>{if(e.target.dataset.metric) selectMetric(e.target.dataset.metric)};
   main.querySelector("#interval-check").onchange=e=>{showBand=e.target.checked;showForecast()};
-  main.querySelector("#forecast-adjust").onchange=async e=>{
-    ldaAdjusted=e.target.checked;
-    if(result){const target=result;await addIndices(target,data);if(target.held)await addIndices(target.held,data);if(target===result)showForecast();}
-  };
+
   paintShelf();chart?.destroy();
   chart=attachChart(main.querySelector("canvas"),main.querySelector(".chart-tip"),forecastChart);
   showForecast();updateForecast();
 }
 function selectMetric(key){
-  metric=key;
+  metric=key;chart?.reset?.();
   main.querySelectorAll("[data-metric]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.metric===key));
   showForecast();
   if(!result?.points[0]?.values?.[key])updateForecast();
 }
 
 function actual(key) {
-  const cutoff = page === "forecast" && data.profile.forecastOrigin;
+  const cutoff = isForecast7() && data.profile.forecastOrigin;
   return data.visits.filter(v => !cutoff || v.date <= cutoff).flatMap(v => {
     let n = key === "weight_kg" ? v.weight : key === "height_cm" ? v.height : v.obs[key];
     if (key === "breast_difference" && n == null && v.obs.bust != null && v.obs.underbust != null) n = v.obs.bust - v.obs.underbust;
     if (key === "wh_ratio" && v.obs.waist != null && v.obs.hip) n = v.obs.waist/v.obs.hip;
-    return n == null ? [] : [{date:v.date, mid:n}];
+    return n == null ? [] : [{date:v.date, mid:n,suggested:key==="weight_kg"&&!!v.weightSource}];
   });
 }
 function displayValues(row) {
@@ -1543,9 +1096,9 @@ function forecastChart() {
     const [lo,mid,hi] = displayValues(row); return {date:row.date,lo,mid,hi};
   }) ?? [];
   return {unit:fmtUnits(metric), interval:showBand&&!FORECAST_INDICES[metric], placeholder:result?"Для этой мерки нет прогнозной динамики.":data.profile.height?"Подготовка прогноза…":"Заполни личные данные, чтобы построить прогноз.",
-    series:[{label:"Личные замеры", color:"#f3a8cd", observed:true, points:actual(metric)},
-            {label:"Прогноз", color:"#cfb1ff", points:trace},
-            ...(FORECAST_INDICES[metric]&&result?.held?[{label:"При стартовом весе",color:"#a7e4c4",points:result.held.points.map(p=>({date:p.date,mid:p.values[metric]?.[1]}))}]:[])]};
+    series:[{label:"Личные замеры", color:"#9ec9e5", observed:true, points:actual(metric)},
+            {label:"Прогноз", color:"#e6afb5", points:trace,estimated:estimated7()},
+            ...(FORECAST_INDICES[metric]&&result?.held?[{label:"При стартовом весе",color:"#9ed0bc",points:result.held.points.map(p=>({date:p.date,mid:p.values[metric]?.[1]}))}]:[])]};
 }
 async function evaluate62(source,series,key,signal,notify,run){
   const events=series.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-13);
@@ -1690,9 +1243,10 @@ function showForecast(){
   el("held-text").textContent=held==null?"":"При стартовом весе · "+fmt(held,3);
   const delta=last==null||first==null?null:last-first;
   const number=v=>v==null?"—":`${fmt(v,idx?3:2)} ${unit}`;
-  const labels=[["На старте",number(first)],[`Через ${data.scenario.horizon} мес.`,number(last)],["Изменение",(delta>0?"+":"")+number(delta)]];
+  const labels=[["На старте",number(first)],[`Через ${viewMonths7} мес.`,number(last)],["Изменение",(delta>0?"+":"")+number(delta)]];
   el("forecast-stats").innerHTML=labels.map(([l,v])=>`<div class="stat"><small>${l}</small><strong>${v}</strong></div>`).join("");
   el("metric-title").textContent=meta[metric].label;
+  if(page==="research"){
   setupCheck62(el);
   const parts=result?.contributions63?.[metric];
   el("structure63").hidden=!parts;
@@ -1718,30 +1272,32 @@ function showForecast(){
       ["leanTime",pick("Параметр времени безжировой массы","Lean response time parameter"),scale],
       ["trainingTime",pick("Временной масштаб тренировок","Training timescale"),scale]];
     let note=err?pick("Последний замер","Latest reading")+" · "+acc(meta[metric].label)+" · σ "+fmt(err.used,2)+" "+cm+
-      (err.manual?pick(" (задана вручную)"," (manual)"):"")+"<br>"+pick("Повторов в этой анкете","Readings in this entry")+" · "+err.count+
+      (err.manual?pick(" (задана вручную)"," (manual)"):"")+"<br>"+pick("Повторов в этой записи","Readings in this entry")+" · "+err.count+
       " &nbsp; "+pick("Разброс повтора с учётом журнала","Pooled repeat SD")+" · "+fmt(err.repeat,2)+" "+cm+
       "<br>"+pick("При одном замере в другой день","One reading on another day")+" · σ "+fmt(err.single,2)+" "+cm:"";
     const velocity=result?.rates61?.[metric];
     if(velocity!=null)note+="<br>"+pick("Временная скорость на последнюю дату","Temporary rate at last observation")+" · "+fmt(velocity,3)+" "+acc(meta[metric].unit)+"/"+scale;
     detail.innerHTML=(note?"<p>"+note+"</p>":"")+
-      '<p class="hint">'+pick("Оценки скрытых параметров по всем доступным анкетам. Диапазон P5–P95 показывает неопределённость модели. Параметры, о которых мало данных, остаются близки к групповым. Потенциал включает уже прошедший рост.","Latent estimates from all available entries. P5–P95 reflects model uncertainty. Weakly observed traits remain close to the prior. Growth potential includes past growth.")+'</p>'+
+      '<p class="hint">'+pick("Оценки скрытых параметров по всем доступным замерам. Диапазон P5–P95 показывает неопределённость модели. Параметры, о которых мало данных, остаются близки к групповым. Потенциал включает уже прошедший рост.","Latent estimates from all available entries. P5–P95 reflects model uncertainty. Weakly observed traits remain close to the prior. Growth potential includes past growth.")+'</p>'+
       '<div class="table-wrap"><table><thead><tr><th>'+pick("Параметр","Parameter")+'</th><th>'+pick('До журнала','Prior')+'</th><th>P50</th><th>P5–P95</th></tr></thead><tbody>'+
       rows.filter(([k])=>param[k]).map(([k,label,u])=>`<tr><td>${label} ${u}</td><td>${fmt(result.prior61[k][1],2)}</td><td>${fmt(param[k][1],2)}</td><td>${fmt(param[k][0],2)} – ${fmt(param[k][2],2)}</td></tr>`).join("")+'</tbody></table></div>';
   }
+  }
   el("interval-wrap").hidden=idx;
-  el("adjust-wrap").hidden=!(metric==="mean4"||metric==="morph");
+
   el("observed-label").hidden=idx||!actual(metric).length;
   el("trace-name").textContent=idx?"Индекс по прогнозным меркам":"Медиана прогноза";
+  markEstimate7(el("trace-name"));
   el("chart-subtitle").textContent=start&&last==null?"Для этой мерки нет прогноза на выбранный срок.":start?dateLabel(start.date,true)+" — "+dateLabel(end.date,true):"";
   const url=d=>`#score/${d}${idx?"/"+metric:""}`;
   el("open-score").hidden=!idx||!end;
   if(end){el("open-score").href=url(end.date);el("open-score").textContent="Разобрать изменения →";}
   el("index-hint").hidden=!idx&&!band;
-  el("index-hint").textContent=metric==="legacy"?"Исходная шкала 5.4 · "+(scoreNames[scorePreferences.source]||"Общая выборка ANSUR I, ANSUR II и NHANES")+". Состав мерок и поправки можно изменить в разделе score.":idx?indexText[metric]+" Шкала ANSUR I от среднего мужской группы (−1) до среднего женской (+1) допускает выход за эти границы."+(["mean4","extended","nonlinear"].includes(metric)?" Часть пропорций оценена приближённо. В разделе score можно отделить влияние веса и тренировок.":""):
+  el("index-hint").textContent=idx?"Score · талия 40%, плечи 18%, грудь 42%.":
     (data.scenario.band==="measurement"&&end?.measurement[metric]?"С учётом погрешности будущего замера. ":"")+"Полоса показывает ориентировочный 90%-й диапазон модели. Точность для конкретного человека не установлена.";
   main.querySelector("canvas").setAttribute("aria-label",`Прогноз · ${meta[metric].label}`);
   el("quantile-table").innerHTML=last==null?'<p class="hint">Значений пока нет.</p>':
-    `<table><thead><tr><th>Дата</th>${band?"<th>P5</th>":""}<th>${idx?"Индекс":"Медиана"}</th>${band?"<th>P95</th>":""}<th>Score</th></tr></thead><tbody>${pts.map(p=>`<tr><td>${dateLabel(p.date,true)}</td>${(band?displayValues(p):[displayValues(p)[1]]).map(v=>`<td>${number(v)}</td>`).join("")}<td><a href="${url(p.date)}">Распределения</a></td></tr>`).join("")}</tbody></table>`;
+    `<table><thead><tr><th>Дата</th>${band?"<th>P5</th>":""}<th>${idx?"Индекс":"Медиана"}</th>${band?"<th>P95</th>":""}</tr></thead><tbody>${pts.map(p=>`<tr><td>${dateLabel(p.date,true)}</td>${(band?displayValues(p):[displayValues(p)[1]]).map(v=>`<td>${number(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   chart?.draw();
 }
 
@@ -1774,23 +1330,23 @@ function updateForecast() {
   request?.abort(); clearTimeout(debounce);
   const token = ++requestToken;
   if (!data.profile.age || !data.profile.height || !data.profile.referenceDate) {
-    reportStatus("Добавь исходную дату, возраст и рост во вкладке «Личные данные и планы»."); return;
+    reportStatus("Добавь исходную дату, возраст и рост во вкладке «Мой план»."); return;
   }
   if (data.scenario.weightMode === "target" && !data.scenario.targetWeight) {
     reportStatus("Укажи будущий вес, чтобы пересчитать сценарий."); return;
   }
   reportStatus("Пересчитываем сценарий…");
   debounce = setTimeout(async () => {
-    if (page !== "forecast" || token !== requestToken) return;
+    if (!isForecast7() || token !== requestToken) return;
     request = new AbortController();
     try {
-      const current = await calculate(data, request.signal);
-      if (token !== requestToken || page !== "forecast") return;
+      const current = await calculate(viewPlan7(), request.signal);
+      if (token !== requestToken || !isForecast7()) return;
       await addIndices(current,data);
-      if (token !== requestToken || page !== "forecast") return;
+      if (token !== requestToken || !isForecast7()) return;
       result = current;
       showForecast();
-      const parts = [`Старт прогноза — ${dateLabel(current.origin,true)} · Анкет с мерками — ${current.modelVisits} · Измерений — ${current.observations}.`];
+      const parts = [`Старт прогноза — ${dateLabel(current.origin,true)} · Замеров с мерками — ${current.modelVisits} · Измерений — ${current.observations}.`];
       if (current.compositionSupport<.95) parts.push("Возраст, рост или ИМТ выходят за основной диапазон небольшой когорты. Поправка к доле жира ослаблена.");
       if (current.trainingMonths || current.points.at(-1)?.trainingMonths)
         parts.push(`Эквивалентный стаж тренировок — ${fmt(current.trainingMonths,2)} → ${fmt(current.points.at(-1)?.trainingMonths,2)} мес.`);
@@ -1807,15 +1363,15 @@ function updateForecast() {
       if(data.scenario.familyShift)parts.push(pick("Включён экспериментальный семейный сценарий.","Experimental family scenario enabled."));
       if (current.ess < 100) parts.push("Небольшое число подходящих траекторий: проверь мерки и их погрешности.");
       if (data.scenario.spatial) parts.push("Пространственный сценарий экспериментальный.");
-      reportStatus(parts.join(" "));
+      reportStatus(page==="research"?parts.join(" "):current.minimumMass<.9?pick("Ограниченная применимость модели.","Limited model support."):"");
       if(data.scenario.weightMode!=="stable"){
         const sc=data.scenario;
         const heldPlan=sc.weightMode==="schedule"?{weightSchedule:sc.weightSchedule.map(t=>({...t,weight:current.points[0].values.weight_kg[1]}))}:{weightMode:"stable"};
         try{
-          const control=await calculate({...data,scenario:{...sc,...heldPlan}},request.signal);
-          if(token!==requestToken||page!=="forecast")return;
+          const control=await calculate({...data,scenario:{...sc,...heldPlan,horizon:viewMonths7}},request.signal);
+          if(token!==requestToken||!isForecast7())return;
           await addIndices(control,data);
-          if(token!==requestToken||page!=="forecast")return;
+          if(token!==requestToken||!isForecast7())return;
           current.held=control;showForecast();
         }catch(e){if(token===requestToken&&e.name!=="AbortError")reportStatus(parts.join(" ")+" Сравнение при стартовом весе недоступно.");}
       }
@@ -1837,54 +1393,13 @@ async function commit(candidate, form, success) {
     try {save(candidate);} catch {
       throw new Error(englishRelease?"Could not save your changes. Check browser storage and try again.":"Изменения не сохранены. Проверь доступ к хранилищу браузера и попробуй снова.");
     }
+    if(candidate.scenario.horizon!==data.scenario.horizon)viewMonths7=null;
     result=null; data = candidate; if (dialog.open) dialog.close(); route(); notice(success);
   } catch (error) {
     status.hidden = false; status.textContent = error.message;
   } finally { button.disabled = false; }
 }
-function renderJournal() {
-  const selected = journalMetrics[0];
-  const unit = meta[selected]?.unit;
-  main.innerHTML = hero("Анкеты", "Одна анкета на дату. Добавляй к основным полям те мерки, которые нужны для этого замера.",
-    '<button id="add-journal" class="button primary">＋ Новая анкета</button>') +
-    `<div class="stack">
-    <section class="card chart-card"><header class="chart-head"><div><h2>Динамика замеров</h2><p>До пяти показателей с одинаковыми единицами на одном графике.</p></div></header>
-      <div class="tabs">${tabs.map(k =>
-        `<button data-history="${k}" aria-pressed="${journalMetrics.includes(k)}">${acc(meta[k].label)}</button>`).join("")}</div>
-      <div class="metric-picker">${journalMetrics.map(k => `<button data-remove="${k}" aria-label="Убрать ${acc(meta[k].label)}">${acc(meta[k].label)} ×</button>`).join("")}</div>
-      <label class="field metric-select"><span>Добавить показатель на график</span><select id="history-select"><option value="">Выбрать</option>${metricOptions((k, info) => info.sigma || ["weight_kg","height_cm","wh_ratio"].includes(k))}</select></label>
-      ${chartHTML}
-      <p class="status-line" id="history-status" role="status">${acc(unit ? "Единицы оси: " + unit : "Безразмерные показатели")}</p>
-    </section>
-    <section class="card"><header class="chart-head"><div><h2>Заполненные анкеты</h2><p>${data.visits.length} записей${data.example ? " · демонстрационный журнал" : ""}</p></div></header>
-      ${data.visits.length ? `<div class="table-wrap"><table aria-label="Заполненные анкеты"><thead><tr><th>Дата</th><th>Вес, кг</th>
-        ${journalMetrics.filter(k=>k !== "weight_kg").map(k => `<th>${acc(meta[k].label)}</th>`).join("")}<th>Все мерки</th><th></th></tr></thead>
-        <tbody>${[...data.visits].reverse().map(v => `<tr><td>${dateLabel(v.date,true)}</td><td>${fmt(v.weight,2)}</td>
-          ${journalMetrics.filter(k=>k !== "weight_kg").map(k => `<td>${fmt(actual(k).find(p=>p.date===v.date)?.mid,2)}</td>`).join("")}
-          <td>${Object.keys(v.obs).length}</td><td><button class="button" data-edit="${acc(v.date)}">Открыть</button></td></tr>`).join("")}</tbody></table></div>`
-          : '<p class="empty">Добавь измерения первого визита.</p>'}
-    </section></div>`;
-  const canvas = main.querySelector("canvas");
-  canvas.setAttribute("aria-label","График выбранных фактических мерок. Полная таблица ниже.");
-  chart?.destroy();
-  chart = attachChart(canvas, main.querySelector(".chart-tip"), () => ({
-    series:journalMetrics.map(k=>({label:meta[k].label, observed:true, points:actual(k)})),
-    unit:unit ?? "", interval:false, placeholder:"Для выбранных показателей пока нет записей."
-  }));
-  function toggle(key) {
-    if (!key) return;
-    if (journalMetrics.includes(key)) {
-      if (journalMetrics.length > 1) journalMetrics = journalMetrics.filter(k=>k!==key);
-    } else if (unit !== meta[key].unit) journalMetrics = [key];
-    else if (journalMetrics.length < 5) journalMetrics.push(key);
-    else { notice("Выбрано пять метрик. Убери одну, чтобы добавить другую."); return; }
-    renderJournal();
-  }
-  main.querySelectorAll("[data-history], [data-remove]").forEach(b=>b.onclick=()=>toggle(b.dataset.history ?? b.dataset.remove));
-  main.querySelector("#history-select").onchange = e=>toggle(e.target.value);
-  main.querySelector("#add-journal").onclick = () => data.example ? confirmOwn(true) : editVisit();
-  main.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editVisit(data.visits.find(v=>v.date===b.dataset.edit)));
-}
+function renderJournal() { journal7(); }
 function modal(title, content) {
   if (dialog.open) dialog.close();
   dialog.innerHTML = `<div class="dialog-head"><h2 id="modal-title">${title}</h2><button class="button subtle close-dialog" type="button" aria-label="Закрыть">✕</button></div>${content}`;
@@ -1896,26 +1411,27 @@ function confirmOwn(journal = false) {
   modal("Создать свой журнал", '<p>Сейчас открыт пример. Начни с чистого журнала, чтобы сохранить собственные даты и мерки.</p><div class="actions"><button id="reset-demo" class="button primary">Создать мой журнал</button></div>');
   dialog.querySelector("#reset-demo").onclick = () => {
     data = blank(); metric = "waist"; activeScenario = ""; persist(); dialog.close();
-    if (journal) { renderJournal(); editVisit(); }
+    if (journal) { route(); editVisit(); }
     else if (page === "profile") { renderProfilePage(); main.querySelector("#plan-form input")?.focus(); }
-    else location.hash = "profile";
+    else if(page==="home")route();else location.hash = "home";
   };
 }
-function editVisit(old) {
+function editVisit(old, initialDate) {
   if (data.example && !old) { confirmOwn(true); return; }
-  const starter = old ?? {date:today(), obs:{}, sigma:{}};
+  const starter = old ?? {date:initialDate||today(), obs:{}, sigma:{}};
   const common = ["waist", "hip", "bust", "underbust", "shoulder_girth"];
   const viewOnly = Boolean(data.example);
   const extraState = {
-    height:["Рост на дату анкеты, см",'type="number" step="any" min="130" max="220"'],
+    height:["Рост на дату замера, см",'type="number" step="any" min="130" max="220"'],
     hrtMonths:["Накопленные месяцы ГТ",'type="number" step="any" min="0"'],
     trainingMonths:["Стаж в эквивалентных месяцах тренировок",'type="number" step="any" min="0" max="600"']
   };
   const enabled = new Set([...(old ? starter.fields ?? [] : data.visitFields),
     ...Object.keys(starter.obs), ...Object.keys(extraState).filter(key=>starter[key] != null)]
-    .filter(key=>!common.includes(key)));
+    .filter(key=>!common.includes(key)&&!(key==="trainingMonths"&&data.profile.neverTrained&&starter[key]==null)));
   function extraField(key) {
     const row = extraState[key];
+    if(key==="trainingMonths"&&data.profile.neverTrained)return `<div class="extra-field" data-field-key="trainingMonths">${field(key,row[0],starter[key],row[1]+" disabled",pick("Стаж не учитывается. На главной выбрано «Не тренировалась».","Ignored while “I’ve never trained” is selected on Home."))}</div>`;
     return `<div class="extra-field" data-field-key="${key}">
       ${row ? field(key,row[0],starter[key],row[1]) : observationField(key)}
       ${viewOnly ? "" : `<button class="button subtle remove-field" type="button" aria-label="Убрать поле ${acc(row?.[0] ?? meta[key].label)}">×</button>`}</div>`;
@@ -1927,11 +1443,11 @@ function editVisit(old) {
        'type="text" autocomplete="off" spellcheck="false"',m.tip);
     return field("obs:"+k,label,starter.obs[k],"type=\"number\" step=\"any\"" + (k === "breast_difference" ? "" : ' min="0.00001"'),m.tip);
   }
-  modal(old ? "Анкета замеров" : "Новая анкета",
+  modal(old ? "Замер" : "Добавить замер",
     `<form class="form" id="visit-form">
        ${viewOnly ? '<p class="message">Демонстрационная запись. Для ввода своих данных создай отдельный журнал.</p>' : ''}
        <div class="fields">
-         ${field("date","Дата визита",starter.date,'type="date" required')}
+         ${field("date","Дата замера",starter.date,'type="date" required')}
          ${field("weight","Вес, кг",starter.weight,'type="number" step="any" min="20" max="350" required')}
        </div>
        <p class="hint">${pick("В полях в сантиметрах можно записать одно число или до 30 повторов через пробел, например 85,1 85,4 85,2. В журнал попадут среднее и исходные значения.","For centimetres enter a single value or up to 30 readings separated by spaces, e.g. 85.1 85.4 85.2. The journal stores the mean and the raw readings.")}</p>
@@ -1939,17 +1455,18 @@ function editVisit(old) {
        <fieldset><legend>Дополнительные поля</legend>
          <div class="fields" id="extra-fields">${[...enabled].map(extraField).join("")}</div>
          ${viewOnly ? "" : `<label class="field add-field"><span>Добавить поле</span><select id="extra-picker"></select></label>
-           <label class="field check"><input type="checkbox" name="rememberFields"> Запомнить этот набор для новых анкет</label>`}
+           <label class="field check"><input type="checkbox" name="rememberFields"> Запомнить этот набор для новых замеров</label>`}
        </fieldset>
        <details><summary>Погрешности замеров</summary>
          <p class="hint">Оставь пустым для автоматической оценки. Подсказка даёт базовую σ одного замера. Введённая вручную σ относится ко всей сессии и имеет приоритет.</p><div class="fields" id="sigma-fields"></div>
        </details>
        <p id="draft-preview" class="hint" role="status"></p>
        <div class="actions">${viewOnly ? '<button type="button" id="own-from-visit" class="button primary">Создать мой журнал</button>' :
-         `<button class="button primary" type="submit">Сохранить анкету</button>
-           ${old ? '<button class="button danger" id="delete-visit" type="button">Удалить анкету</button>' : ""}`}</div>
+         `<button class="button primary" type="submit">Сохранить замер</button>
+           ${old ? '<button class="button danger" id="delete-visit" type="button">Удалить замер</button>' : ""}`}</div>
     </form>`);
   const form = dialog.querySelector("form");
+  prepareVisit7(form,old,viewOnly);
   if (viewOnly) {
     form.querySelectorAll("input").forEach(i=>i.readOnly=true);
     form.querySelector("#own-from-visit").onclick = () => confirmOwn(page === "journal");
@@ -1961,7 +1478,7 @@ function editVisit(old) {
   function refreshPicker() {
     picker.innerHTML = '<option value="">Выбрать дополнительное поле</option>' +
       '<optgroup label="Рост и накопленные месяцы">' +
-      Object.entries(extraState).filter(([key])=>!enabled.has(key)).map(([key,[label]])=>
+      Object.entries(extraState).filter(([key])=>!enabled.has(key)&&!(key==="trainingMonths"&&data.profile.neverTrained)).map(([key,[label]])=>
         `<option value="${key}">${acc(label)}</option>`).join("") + '</optgroup>' +
       metricOptions((key,info)=>info.sigma && !common.includes(key) && !enabled.has(key));
     picker.value = "";
@@ -1972,7 +1489,7 @@ function editVisit(old) {
     if (!key || enabled.has(key)) return;
     enabled.add(key);
     extraContainer.insertAdjacentHTML("beforeend",extraField(key));
-    extraContainer.lastElementChild.querySelector("input").focus();
+    wireRepeats7(extraContainer.lastElementChild);extraContainer.lastElementChild.querySelector("input:not([type=hidden])").focus();
     refreshPicker();
     refreshPreview();
   };
@@ -1980,7 +1497,7 @@ function editVisit(old) {
     const button = event.target.closest(".remove-field");
     if (!button) return;
     const row = button.closest("[data-field-key]");
-    if (row.querySelector("input").value && !confirm("Убрать заполненное поле из этой анкеты?")) return;
+    if (row.querySelector("input").value && !confirm("Убрать заполненное поле из этого замера?")) return;
     const key = row.dataset.fieldKey;
     enabled.delete(key);
     row.remove();
@@ -2000,6 +1517,7 @@ function editVisit(old) {
   }
   function draft() {
     const visit = {date:form.elements.date.value, weight:numberInput(form,"weight"), obs:{}, sigma:{}, fields:[...enabled]};
+    if(form.dataset.weightSource)visit.weightSource=form.dataset.weightSource;
     for (const key of ["height","hrtMonths","trainingMonths"]) {
       const n = numberInput(form,key);
       if (n !== undefined) visit[key] = n;
@@ -2007,7 +1525,7 @@ function editVisit(old) {
     for (const key of Object.keys(meta).filter(k=>meta[k].sigma)) {
       const entry=form.elements.namedItem("obs:"+key);
       let n;
-      if(entry?.type==="text"){
+      if(entry?.type==="text"||entry?.dataset.wired){
         if(!entry.value.trim())continue;
         const raw=entry.value.trim().split(/[\s;]+/);
         const series=raw.map(x=>Number(x.replace(",",".")));
@@ -2037,7 +1555,7 @@ function editVisit(old) {
     pending?.abort();
     const id = ++revision;
     if (!data.profile.age || !data.profile.height || !data.profile.referenceDate) {
-      preview.textContent = "Для прогноза по журналу заполни профиль во вкладке «Личные данные и планы»."; return;
+      preview.textContent = "Для прогноза по журналу заполни профиль во вкладке «Мой план»."; return;
     }
     if (!form.checkValidity()) { preview.textContent = "Укажи дату и вес, чтобы увидеть предварительный прогноз."; return; }
     preview.textContent = "Пересчитываем предварительный прогноз…";
@@ -2045,7 +1563,7 @@ function editVisit(old) {
       if (!form.isConnected || !dialog.open) return;
       pending = new AbortController();
       try {
-        const candidate = draft();
+        const candidate = earlier7(draft(),true);
         const value = await calculate(candidate, pending.signal);
         if(FORECAST_INDICES[metric]) await addIndices(value,candidate);
         const unit = fmtUnits(metric);
@@ -2063,14 +1581,14 @@ function editVisit(old) {
   form.onsubmit = async e => {
     e.preventDefault();
     clearTimeout(timer); pending?.abort(); revision++;
-    try { await commit(draft(), form, "Анкета сохранена"); }
+    try { const proposed=earlier7(draft()); await commit(proposed, form, "Замер сохранён"); }
     catch (error) { preview.textContent = error.message; }
   };
   form.querySelector("#delete-visit")?.addEventListener("click", () => {
     if (!confirm("Удалить этот визит вместе со всеми его мерками?")) return;
     data.visits = data.visits.filter(v=>v.date!==old.date);
     if (data.profile.forecastOrigin === old.date) data.profile.forecastOrigin = "";
-    persist(); dialog.close(); route(); notice("Анкета удалена");
+    persist(); dialog.close(); route(); notice("Замер удалён");
   });
 }
 async function showSources() {
@@ -2083,7 +1601,7 @@ async function showSources() {
 }
 function backup() {
   modal("Данные и резервные копии", `<div class="prose">
-    <p>Профиль, журнал и сценарии хранятся в текущем браузере на этом устройстве. Сервер не получает анкеты. Для переноса на другой адрес или устройство скачай JSON. Файл содержит личные данные без шифрования.</p>
+    <p>Профиль, журнал и сценарии хранятся в текущем браузере на этом устройстве. Сервер не получает замеры. Для переноса на другой адрес или устройство скачай JSON. Файл содержит личные данные без шифрования.</p>
     <div class="actions"><button id="export" class="button primary">Скачать JSON</button>
       <label class="field">Открыть резервную копию<input id="import" type="file" accept=".json,application/json"></label></div>
     <p id="import-status" role="status"></p>
@@ -2118,7 +1636,9 @@ function backup() {
     data = demo(); metric="waist"; activeScenario=""; persist(); dialog.close(); route(); notice("Демонстрационный журнал открыт");
   };
 }
+/* shared7 */
 try {
+  navigation7();
   meta = await offlineFetch("/api/meta").then(r=>r.json());
   meta.shoulder_girth.tip="Лента вокруг обоих плеч по наиболее выступающим точкам, руки свободно опущены. Не путай с обхватом грудной клетки.";
   meta.shoulder_width.tip="По прямой между наружными краями дельтовидных мышц. Для ширины по костным точкам выбери биакромиальную ширину.";
@@ -2133,167 +1653,13 @@ try {
 }
 
 } else {
-const scoreDot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
-const vector = n => Array(n).fill(0);
-
-function referenceMoments(rows, columns, dimension) {
-  const values = rows.filter(row => columns.every(i => Number.isFinite(row[i])))
-    .map(row => ({weight: row[0], x: columns.map(i => row[i])}));
-  const weight = values.reduce((sum, row) => sum + row.weight, 0);
-  const weight2 = values.reduce((sum, row) => sum + row.weight ** 2, 0);
-  const effective = weight ** 2 / weight2;
-  if (effective <= dimension + 2 || !Number.isFinite(effective)) return null;
-  const mean = vector(dimension);
-  for (const row of values) row.x.forEach((v, i) => { mean[i] += v * row.weight / weight; });
-  const cov = Array.from({length: dimension}, () => vector(dimension));
-  for (const row of values) {
-    const residual = row.x.map((v, i) => v - mean[i]);
-    const factor = row.weight / (weight - weight2 / weight);
-    residual.forEach((a, i) => residual.forEach((b, j) => { cov[i][j] += factor * a * b; }));
-  }
-  return {values, weight, effective, mean, cov};
-}
-
-// Solve a symmetric positive definite system by a diagonally scaled Cholesky factorization.
-function scoreSolve(cov, rhs) {
-  const n = rhs.length;
-  const sd = rhs.map((_, i) => Math.sqrt(cov[i][i]));
-  const lower = rhs.map(() => vector(n));
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j <= i; j++) {
-      const value = cov[i][j] / (sd[i] * sd[j]) - scoreDot(lower[i], lower[j]);
-      if (i === j && !(value > 1e-10)) return null;
-      lower[i][j] = i === j ? Math.sqrt(value) : value / lower[j][j];
-    }
-  }
-  const y = vector(n);
-  const x = vector(n);
-  for (let i = 0; i < n; i++) y[i] = (rhs[i] / sd[i] - scoreDot(lower[i], y)) / lower[i][i];
-  for (let i = n - 1; i >= 0; i--) {
-    let residual = y[i];
-    for (let j = i + 1; j < n; j++) residual -= lower[j][i] * x[j];
-    x[i] = residual / lower[i][i];
-  }
-  return x.map((v, i) => v / sd[i]);
-}
-
-function scoreAuc(male, female) {
-  let total = 0, strictlyBelow = 0, first = 0;
-  for (const row of female) {
-    while (first < male.length && male[first].score < row.score) strictlyBelow += male[first++].weight;
-    let tied = 0;
-    for (let i = first; i < male.length && male[i].score === row.score; i++) tied += male[i].weight;
-    total += row.weight * (strictlyBelow + tied / 2);
-  }
-  return total;
-}
+/* score7 */
 
 function empiricalDensity(rows, deviation, effective) {
   const bandwidth = Math.max(.02, 1.06 * deviation * effective ** -.2);
   const denominator = bandwidth * Math.sqrt(2 * Math.PI);
   return x => rows.reduce((sum, row) =>
     sum + row.weight * Math.exp(-.5 * ((x - row.score) / bandwidth) ** 2), 0) / denominator;
-}
-
-
-// Join already aligned columns from build_score_reference (one row per NHANES participant).
-function combineReferences(ref) {
-  const keys=[...new Set(Object.values(ref).flatMap(c=>c.keys))];
-  const base=ref.nhanes;
-  let index=0;
-  const groups=base.groups.map(rows=>rows.map(row=>[...row,...base.scanColumns[index++]]));
-  if(index!==base.scanColumns.length) throw Error("NHANES record mismatch");
-  return {keys, studies:[ref.ansur1,ref.ansur2,{keys:ref.dxa.keys,groups}]};
-}
-
-function protocolBlocks(study,fields,controls) {
-  const columns=fields.map(k=>study.keys.indexOf(k)+1);
-  const controlColumns=controls.map(k=>study.keys.indexOf(k)+1);
-  const patterns=new Map();
-  study.groups.forEach((rows,sex)=>{
-    for (const row of rows) {
-      if(!controlColumns.every(i=>i>0 && row[i]>0)) continue;
-      const ids=columns.flatMap((col,j)=>col && row[col]>0 ? [j] : []);
-      if(!ids.length)continue;
-      const key=ids.join(",");
-      if(!patterns.has(key))patterns.set(key,{ids,groups:[[],[]]});
-      patterns.get(key).groups[sex].push([row[0],...ids.map(j=>Math.log(row[columns[j]])),...controlColumns.map(i=>Math.log(row[i]))]);
-    }
-  });
-  const result=[];
-  for(const {ids,groups} of patterns.values()){
-    const n=ids.length,size=n+controls.length;
-    const raw=groups.map(rows=>referenceMoments(rows,Array.from({length:size},(_,i)=>i+1),size));
-    if(raw.includes(null))continue;
-    const pooled=raw[0].cov.map((row,i)=>row.map((v,j)=>(v+raw[1].cov[i][j])/2));
-    const controlCov=pooled.slice(n).map(row=>row.slice(n));
-    const slopes=pooled.slice(0,n).map(row=>scoreSolve(controlCov,row.slice(n)));
-    if(slopes.includes(null))continue;
-    const residual=x=>slopes.map((beta,i)=>x[i]-scoreDot(beta,x.slice(n)));
-    const [a,b]=raw.map(g=>residual(g.mean));
-    const mid=a.map((v,i)=>(v+b[i])/2);
-    const scale=slopes.map((beta,i)=>Math.sqrt(Math.max(1e-10,pooled[i][i]-scoreDot(beta,pooled[i].slice(n)))));
-    const standard=x=>residual(x).map((v,i)=>(v-mid[i])/scale[i]);
-    const gap=b.map((v,i)=>(v-a[i])/scale[i]);
-    const count=groups[0].length+groups[1].length;
-    const samples=raw.map(g=>g.values.map(row=>({x:standard(row.x),weight:row.weight/g.weight})));
-    result.push({ids,raw,count,standard,gap,samples});
-  }
-  return result;
-}
-
-// One regularised Fisher direction for the entire reference. Each observation
-// contributes only its own measured features. Protocol shares match for both groups.
-function fitReferenceScore(cohort,fields,controls) {
-  if(!fields.length)return null;
-  const studies=cohort.studies||[cohort];
-  const blocks=studies.flatMap(s=>protocolBlocks(s,fields,controls));
-  const n=fields.length,total=blocks.reduce((sum,b)=>sum+b.count,0);
-  if(!total)return null;
-  const cov=Array.from({length:n},()=>vector(n)),gap=vector(n);
-  for(const block of blocks){
-    const {ids,samples}=block;
-    block.share=block.count/total;
-    ids.forEach((id,i)=>gap[id]+=block.share*block.gap[i]);
-    samples.forEach((rows,sex)=>{
-      const sign=sex===0?-.5:.5;
-      for(const row of rows){
-        const w=.5*block.share*row.weight;
-        const residual=row.x.map((v,i)=>v-sign*block.gap[i]);
-        for(let i=0;i<ids.length;i++){
-          const target=cov[ids[i]],factor=residual[i]*w;
-          for(let j=0;j<ids.length;j++)target[ids[j]]+=factor*residual[j];
-        }
-      }
-    });
-  }
-  cov.forEach((row,i)=>row[i]+=.10);
-  const direction=scoreSolve(cov,gap);
-  if(!direction)return null;
-  const distance=scoreDot(direction,gap);
-  if(!(distance>=.25))return null;
-  const axis=direction.map(v=>2*v/distance);
-  const apply=(block,x)=>block.ids.reduce((s,id,i)=>s+axis[id]*x[i],0);
-  const project=(x,values)=>{
-    if(![...x,...values].every(v=>Number.isFinite(v)&&v>0))return null;
-    const logs=values.map(Math.log);
-    return blocks.reduce((sum,b)=>sum+b.share*apply(b,b.standard([...b.ids.map(id=>Math.log(x[id])),...logs])),0);
-  };
-  const distributions=[0,1].map(sex=>{
-    const rows=blocks.flatMap(b=>b.samples[sex].map(row=>({
-      score:apply(b,row.x),weight:row.weight*b.share
-    }))).sort((a,b)=>a.score-b.score);
-    const sd=Math.sqrt(rows.reduce((sum,r)=>sum+r.weight*(r.score-(sex?1:-1))**2,0));
-    const effective=1/rows.reduce((sum,r)=>sum+r.weight**2,0);
-    return {rows,sd,count:rows.length,density:empiricalDensity(rows,sd,effective)};
-  });
-  const ranges=controls.map((_,j)=>blocks.flatMap(b=>b.raw.map(g=>{
-    const values=g.values.map(r=>r.x[b.ids.length+j]);
-    return [Math.min(...values),Math.max(...values)];
-  })));
-  const outside=values=>controls.filter((_,i)=>ranges[i].some(([lo,hi])=>Math.log(values[i])<lo || Math.log(values[i])>hi));
-  return {project,distributions,outside,auc:scoreAuc(...distributions.map(g=>g.rows)),
-    used:new Set(blocks.flatMap(b=>b.ids.map(i=>fields[i])))};
 }
 
 function interpolateScore(points, date) {
@@ -2308,198 +1674,22 @@ function interpolateScore(points, date) {
   return left.mid + t * (right.mid - left.mid);
 }
 
-
-
-// All five share one set of people. Never reconstruct individual covariance from marginal tables.
-const INDEX_METHODS={
-  mean4:"Four-index average", silhouette:"Silhouette", extended:"Extended silhouette",
-  morph:"Morphology · LDA", nonlinear:"Nonlinear index"
-};
-const INDEX_KEYS="height_cm weight_kg age_years bmi bust underbust waist abdomen hip upper_hip shoulder_width shoulder_girth biacromial hip_breadth chest_breadth chest_depth buttock_depth thigh_proximal waist_breadth_navel waist_depth_navel sitting_height wrist".split(" ");
-const indexText={
-  mean4:"Each of the four indices contributes 25%, including the experimental nonlinear index. The original score is excluded.",
-  silhouette:"Silhouette score. Waist/hips −40%, shoulder girth/hips −35%, bust/underbust +25%. The weights are assumptions.",
-  extended:"Extended silhouette score. Waist/hips −30%, shoulder width/hip width −25%, bust/underbust +20%, underbust/height −10%, leg length/height +10%, upper hips/waist +5%. The weights are assumptions.",
-  morph:"Morphology score. Linear discriminant analysis uses differences between group means and correlations within groups. By default, the model adjusts for age, height and BMI.",
-  nonlinear:"Nonlinear index. An experimental formula combines bust and rib cage measurements, shoulders and hips. It has not been trained on human ratings."
-};
-let ldaAdjusted=true, selectedIndex="mean4";
-const indexMean=a=>a.reduce((s,v)=>s+v,0)/a.length;
-function indexStats(a){
-  const mean=indexMean(a);
-  return {mean,sd:Math.sqrt(indexMean(a.map(x=>(x-mean)**2)))};
-}
-function indexRatios(x){
-  return [x.waist/x.hip,x.shoulder_girth/x.hip,x.bust/x.underbust,x.shoulder_width/x.hip_breadth,
-    x.underbust/x.height_cm,1-x.sitting_height/x.height_cm,x.upper_hip/x.waist,x.chest_breadth/x.height_cm];
-}
-function indexLda(groups,fields,adjust){
-  const controls=adjust?["age_years","height_cm","bmi"]:[];
-  const keys=[...controls,...fields], n=controls.length;
-  const [a,b]=groups.map(g=>referenceMoments(g.map(x=>[1,...keys.map(k=>x[k])]),keys.map((_,i)=>i+1),keys.length));
-  const cov=a.cov.map((row,i)=>row.map((v,j)=>
-    (v*(a.weight-1)+b.cov[i][j]*(b.weight-1))/(a.weight+b.weight-2)));
-  const cc=cov.slice(0,n).map(row=>row.slice(0,n));
-  const slope=fields.map((_,i)=>n?scoreSolve(cc,cov[n+i].slice(0,n)):[]);
-  const residual=v=>slope.map((s,i)=>v[i+n]-scoreDot(s,v));
-  const within=slope.map((s,i)=>fields.map((_,j)=>
-    (cov[n+i][n+j]-scoreDot(s,cov[n+j]))*(i===j?1.01:1)));
-  const w=scoreSolve(within,residual(b.mean.map((v,i)=>v-a.mean[i])));
-  if(!w) throw Error("Unable to estimate LDA coefficients for these measurements.");
-  return x=>scoreDot(w,residual(keys.map(k=>x[k])));
-}
-function indexCalibration(ref,fields,adjust,missing=[]){
-  const groups=ref.groups.map((g,j)=>g.map((row,i)=>{
-    const x=Object.fromEntries(ref.keys.map((k,c)=>[k,row[c+1]]));
-    x.age_years=ref.ages[j][i]; x.bmi=x.weight_kg/(x.height_cm/100)**2;
-    x.upper_hip=(x.abdomen+x.hip)/2;
-    return x;
-  }));
-  const all=groups.flat();
-  // Estimate width elasticities within each group; never use the group label
-  // of a user. A common regression intercept is applied to missing widths.
-  function widthModel(num,den){
-    const log=x=>Math.log(x[den]/x.height_cm),out=x=>Math.log(x[num]/x.height_cm);
-    let xy=0,xx=0;
-    for(const g of groups){
-      const a=indexMean(g.map(log)),b=indexMean(g.map(out));
-      for(const row of g){xy+=(log(row)-a)*(out(row)-b);xx+=(log(row)-a)**2;}
-    }
-    const slope=xy/xx;
-    const intercept=indexMean(all.map(row=>out(row)-slope*log(row)));
-    return {slope,estimate:x=>x.height_cm*Math.exp(intercept+slope*log(x))};
-  }
-  const proxy={hip_breadth:widthModel("hip_breadth","hip"),chest_breadth:widthModel("chest_breadth","underbust")};
-  const sitting=indexMean(all.map(row=>row.sitting_height/row.height_cm));
-  proxy.sitting_height={slope:0,estimate:x=>x.height_cm*sitting};
-  for(const k of missing)for(const x of all)x[k]=proxy[k].estimate(x);
-  const ratios=all.map(indexRatios);
-  const stats=ratios[0].map((_,i)=>indexStats(ratios.map(r=>r[i])));
-  const lda=indexLda(groups,fields,adjust);
-  function raw(x){
-    const [w,s,b,p,u,l,h,c]=indexRatios(x).map((v,i)=>stats[i].sd<1e-8?0:(v-stats[i].mean)/stats[i].sd);
-    const t=Math.tanh;
-    return {silhouette:-.4*w-.35*s+.25*b,extended:-.3*w-.25*p+.2*b-.1*u+.1*l+.05*h,
-      morph:lda(x),nonlinear:-.35*t(w)-.25*t(p)*(1+.12*t(s))+.28*t(b)*(1-.18*t(c))-.12*t(s)};
-  }
-  const scores=groups.map(g=>g.map(raw));
-  const bounds=Object.keys(scores[0][0]).map(k=>[k,...scores.map(g=>indexMean(g.map(x=>x[k])))]);
-  function normalize(r){
-    const out=Object.fromEntries(bounds.map(([k,a,b])=>[k,(2*r[k]-a-b)/(b-a)]));
-    out.mean4=indexMean(Object.values(out));
-    return out;
-  }
-  const normalized=scores.map(g=>g.map(normalize));
-
-  return {normalized,project:x=>normalize(raw(x)),proxy};
-}
-function makeIndexSet(reference,forecast,person,adjust){
-  const ref=reference.ansur1;
-  const visits=person.visits.filter(v=>v.date<=forecast.origin).sort((a,b)=>a.date.localeCompare(b.date));
-  const last=k=>visits.filter(v=>v.obs?.[k]>0).at(-1);
-  const valid=k=>forecast.points.every(p=>p.values[k]?.[1]>0);
-  const secondary=["waist_depth_navel","waist_breadth_navel"];
-  const fields=ref.keys.filter(k=>["height_cm","weight_kg"].includes(k)?!adjust:
-    secondary.includes(k)?!!last(k):valid(k)||!!last(k));
-
-  const proxies={hip_breadth:"hip",chest_breadth:"underbust",sitting_height:"height_cm"};
-  const missing=Object.keys(proxies).filter(k=>!valid(k)&&!last(k));
-  const cal=indexCalibration(ref,fields,adjust,missing);
-  const needed=new Set();
-  const timeline=forecast.points.map(p=>{
-    const x=Object.fromEntries(INDEX_KEYS.map(k=>[k,p.values[k]?.[1]]));
-    x.height_cm ||= person.profile.height;
-    x.age_years ||= Number(person.profile.age)+(Date.parse(p.date)-Date.parse(person.profile.referenceDate))/31557600000;
-    x.bmi=x.weight_kg/(x.height_cm/100)**2;
-    for(const k of ref.keys){
-      if(valid(k)||proxies[k]) continue;
-      if(last(k)) x[k]=last(k).obs[k];
-    }
-    for(const [k,base] of Object.entries(proxies)){
-      if(valid(k)) continue;
-      const v=last(k);
-      if(!v){needed.add(k);x[k]=cal.proxy[k].estimate(x);}
-      else if(k==="sitting_height") x[k]=v.obs[k];
-      else x[k]=v.obs[k]*(x[base]/(v.obs[base]||forecast.points[0].values[base][1]))**cal.proxy[k].slope;
-    }
-    if(!last("upper_hip")||!x.upper_hip){x.upper_hip=(x.hip+x.abdomen)/2;needed.add("upper_hip");}
-    return {date:p.date,scores:cal.project(x)};
-  });
-  const result={fields,needed:[...needed],elasticity:cal.proxy.hip_breadth.slope};
-  for(const k of Object.keys(INDEX_METHODS)){
-    const points=timeline.map(({date,scores})=>({date,mid:scores[k]}));
-    result[k]={points:points.every(p=>Number.isFinite(p.mid))?points:[],fit(){
-      const distributions=cal.normalized.map(g=>{
-        const values=g.map(r=>r[k]),{sd}=indexStats(values);
-        const rows=values.map(score=>({score,weight:1/g.length})).sort((a,b)=>a.score-b.score);
-        return {count:g.length,rows,sd,density:empiricalDensity(rows,sd,g.length)};
-      });
-      return {distributions,auc:scoreAuc(...distributions.map(g=>g.rows))};
-    }};
-  }
-  return result;
-}
-function indexHelp(set,meta){
-  return `<p>The four indices use 3,981 people in ANSUR I, a 1988 US military survey. The other datasets lack the full set of measurements. Male and female means are −1 and +1. Values can extend beyond these points. The scale cannot measure identity or treatment success.</p>
-  <p>Ratios are standardised across the sample. The sign indicates direction. Indices use the median of each measurement on each forecast date and linear interpolation between dates.</p>
-  <p>Leg length is approximated by standing height minus sitting height. For ANSUR I, upper hip girth is the average of abdominal and hip girths. The same estimate is used if your upper hip measurement is missing. Where hip width has to be inferred from girth, the fallback relationship comes from ANSUR I. At a fixed height, a 1% change in girth corresponds to about ${fmt(set.elasticity,2)}% change in width. Applying a relationship between people to change over time is an assumption. If sitting height is unknown, the leg length contribution is neutral. One-off measurements without a forecast stay at their last recorded values.</p>
-  ${Object.values(indexText).map(t=>`<p>${t}</p>`).join("")}
-  <p>LDA measurements · ${set.fields.map(k=>meta[k].label).join(", ")}. To stabilise the estimate, the model adds 1% of each variable’s variance to the covariance diagonal. AUC describes separation within the same sample used to construct the scale.</p>
-  <p>T is the hyperbolic tangent of each standardised ratio. The experimental formula uses manually chosen coefficients. −0.35 T(waist/hips) − 0.25 T(shoulder width/hip width) × [1 + 0.12 T(shoulder girth/hips)] + 0.28 T(bust/underbust) × [1 − 0.18 T(chest width/height)] − 0.12 T(shoulder girth/hips).</p>`;
-}
-
-
-const scoreNames = {
-  ansur1: "ANSUR I · 1988",
-  ansur2: "ANSUR II · 2010–2012",
-  nhanes: "NHANES · 2017–2018",
-  dxa: "NHANES · DXA · 2017–2018",
-};
-const scoreSources = {
-  ansur1: ["https://www.openlab.psu.edu/datasets/ansur/"],
-  ansur2: ["https://www.openlab.psu.edu/datasets/ansur2/"],
-  nhanes: ["https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/BMX_J.htm"],
-  dxa: ["https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/DXX_J.htm",
-        "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2017/DataFiles/DXXAG_J.htm"],
-};
-
-const scorePreferences = {source:"combined", height:true, weight:true, excluded:new Set(["fat_pct","bone_mineral_kg","waist_breadth_navel","waist_depth_navel","appendicular_lean_soft_kg","android_gynoid_fat_ratio","dxa_vat_kg"])};
-
 const scoreCopy = {
   en: {
-    title: "Anthropometric score",
+    title: "Body proportions",
     intro: "See where your forecast measurements fall relative to two reference groups.",
     forecast: "Forecast settings",
     loading: "Loading forecasts and reference data…",
     date: "Forecast date",
-    reference: "Reference dataset",
-    height: "Compare at the same height",
-    combined: "Combined · ANSUR I + II and NHANES",
-    weight: "Adjust for weight on each date",
-    fields: "Measurements included in the score",
-    missing: "No forecast across the full period",
     male: "Male reference group",
     female: "Female reference group",
     marker: "Your forecast",
     densities: "Distributions on the selected date",
     change: "Score over time",
     details: "Scores on forecast dates",
-    source: "Sources for this dataset",
-    mainSource: "Protocol and data",
-    regionalSource: "Regional DXA data",
-    method: "How the score is calculated",
-    notes: "A single regularised Fisher scale compares the available measurements. The two group means are −1 and +1. Intermediate dates use linear interpolation. Values can lie beyond both anchors.",
-    conditions: "Height and weight are used only for size adjustment. When enabled, the model removes the typical log-linear relationship between each measurement and the selected control on each date. Proportion changes can still change the score.",
-    scope: "The combined reference pools two US military surveys with civilian NHANES records. DXA results are linked to NHANES without duplicate participants. Each protocol contributes by eligible sample count, with survey weights within NHANES. Missing measurements contribute zero. Small incomplete subgroups may be omitted. This comparison does not measure HRT effectiveness.",
-    invalid: "The scale is unstable or the groups are too close for these measurements. Try including more measurements or removing a control.",
-    empty: "Select at least one measurement to build the scale.",
-    auc: "Group separation (AUC)",
-    weak: "The distributions overlap substantially. Scores based on these measurements are hard to interpret.",
-    outside: "Outside the observed range of at least one group",
-    noData: "Select a dataset and measurements to draw the chart.",
+    noData: "Insufficient measurements for Score.",
     trends: "Score trajectory by forecast date",
     axis: "Score",
-    analogy: "Bonepill methodology",
   },
 };
 
@@ -2540,10 +1730,9 @@ async function renderScore(root, options) {
   const status = root.querySelector(".score-status");
   let reference, forecast, scoreKeys;
   try {
-    const raw = await readReference();
-    reference = {combined:combineReferences(raw),...raw};
+    reference = await readReference();
     if (signal.aborted) return;
-    scoreKeys=[...new Set([...INDEX_KEYS,...Object.values(reference).flatMap(cohort => cohort.keys)])];
+    scoreKeys=scoreKeys7(reference);
     forecast=await calculate(scoreKeys,signal);
     if (signal.aborted) return;
   } catch (error) {
@@ -2553,20 +1742,11 @@ async function renderScore(root, options) {
 
   status.outerHTML = `<div class="stack score-layout">
     <section class="card score-controls">
-      <div class="score-inputs">
-        <label class="field"><span>Scoring method</span><select id="score-method"><option value="legacy">Original score · 5.4</option>${Object.entries(INDEX_METHODS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
-        <label class="field"><span>${copy.reference}</span><select id="score-reference">
-          ${Object.entries({combined:copy.combined,...scoreNames}).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
-        <label class="field"><span>${copy.date}</span><input id="score-date" type="date" required></label>
-      </div>
-      <label class="check" id="adjust-line"><input type="checkbox" id="lda-adjust"> Adjust LDA for age, height and BMI</label>
-      <p class="hint" id="index-description"></p>
-      <div id="method-values"></div>
-      <div class="score-controls-checks">
-        <label class="check"><input id="score-height" type="checkbox" checked> ${copy.height}</label>
-        <label class="check"><input id="score-weight" type="checkbox"> ${copy.weight}</label>
-      </div>
-      <details><summary>${copy.fields}</summary><div id="score-fields" class="score-fields"></div><p id="score-missing" class="hint"></p></details>
+      <label class="field"><span>${copy.date}</span><input id="score-date" type="date" required></label>
+      <h3>Contributions to Score, points</h3>
+      <div id="score-parts" class="score-parts7"></div>
+      <p class="hint" id="index-description">Waist and shoulders are compared with hips, bust with underbust. The three contributions add up to Score.</p>
+
     </section>
     <section class="card chart-card">
       <header class="chart-head"><div><h2>${copy.densities}</h2><p id="score-subtitle"></p></div>
@@ -2588,70 +1768,51 @@ async function renderScore(root, options) {
       <div id="comparison56" aria-live="polite"></div>
       <details><summary>${copy.details}</summary><div id="score-table" class="table-wrap"></div></details>
     </section>
-    <section class="prose"><details id="new-notes"><summary>Formulas, measurements and limitations</summary><div id="new-help"></div></details><details id="old-notes"><summary>${copy.method}</summary>
-      <p>${copy.notes}</p><p>${copy.conditions}</p><p>${copy.scope}</p>
-      <p><a href="https://bonepill.io/about" target="_blank" rel="noopener noreferrer">${copy.analogy}</a></p></details>
+    <section class="prose"><details id="new-notes"><summary>Formulas, measurements and limitations</summary><div id="new-help"></div></details>
+
+
       <p id="score-sources"></p>
     </section>
   </div>`;
   const get = id => root.querySelector("#" + id);
-  const method=get("score-method");
-  if(Object.hasOwn(INDEX_METHODS,options.method)||options.method==="legacy") selectedIndex=options.method;
-  method.value=selectedIndex;
-  let cache;
-  get("lda-adjust").checked=ldaAdjusted;
-  get("lda-adjust").onchange=e=>{ldaAdjusted=e.target.checked;cache=null;refit()};
-  method.onchange=()=>{selectedIndex=method.value;refit()};
-  get("method-values").onclick=e=>{
-    const button=e.target.closest("[data-index]");
-    if(button){method.value=button.dataset.index;method.onchange();}
-  };
+
   const date = get("score-date");
-  const source = get("score-reference");
-  const heights = get("score-height");
-  const weights = get("score-weight");
+
   const origin = forecast.points[0];
   const last = forecast.points.at(-1);
   const med = (point, key) => point.values[key]?.[1];
   date.min = origin.date;
   date.max = last.date;
   date.value = selectedDate >= date.min && selectedDate <= date.max ? selectedDate : date.max;
-  heights.disabled = !Number.isFinite(med(origin, "height_cm"));
-  heights.checked = !heights.disabled && scorePreferences.height;
-  weights.disabled = !Number.isFinite(med(origin, "weight_kg"));
-  weights.checked = !weights.disabled && scorePreferences.weight;
-  source.value = scorePreferences.source;
-  const {excluded} = scorePreferences;
-  let points = [], fitted, controls56=[], fields56=[], alternatives=[], variants=[], comparisonError="";
+  const set=makeIndexSet(reference,forecast,options.person);
+  const points=set.visual.points, fitted=points.length?set.visual.fit():null;
+  let alternatives=[], variants=[], comparisonError="";
+
+  optimizer7(root,reference,forecast,scoreKeys,signal);
   const s56=options.person.scenario;
   const plans=[];
   if(s56.weightMode!=="stable"){
     const kg=origin.values.weight_kg[1];
     const held=s56.weightMode==="schedule"?{weightMode:"schedule",weightSchedule:s56.weightSchedule.map(t=>({...t,weight:kg}))}:{weightMode:"stable"};
-    plans.push({label:"At starting weight",effect:"Weight plan",color:"#a7e4c4",settings:held});
+    plans.push({label:"At starting weight",effect:"Weight plan",color:"#9ed0bc",settings:held});
   }
   if(s56.trainingRate>0||s56.trainingSchedule.some(t=>t.rate>0)){
     plans.push({label:"No further training",effect:"Training",color:"#83b9ff",settings:{trainingRate:0,trainingSchedule:s56.trainingSchedule.map(t=>({...t,rate:0}))}});
   }
-  function refreshComparisons(){
-    alternatives=variants.map(v=>{
-      const series=method.value==="legacy"?v.f.points.map(p=>({date:p.date,mid:fitted?.project(fields56.map(k=>med(p,k)),controls56.map(k=>med(p,k)))})):
-        v.results[Number(ldaAdjusted)][method.value].points;
-      return {...v,points:series};
-    }).filter(v=>v.points.length&&v.points.every(p=>Number.isFinite(p.mid)));
-  }
+  function refreshComparisons(){alternatives=variants.filter(v=>v.points.length)}
+
   function describe(value){
     const show=n=>n==null?"—":(n>0?"+":"")+fmt(n,3);
     const at=(f,k)=>interpolateScore(f.points.map(p=>({date:p.date,mid:med(p,k)})),date.value);
     const box=get("comparison56");
-    get("scenario-colors").innerHTML=alternatives.length?[{label:"My plan",color:"#cfb1ff"},...alternatives].map(v=>`<span><i style="background:${v.color}"></i>${v.label}</span>`).join(""):"";
+    get("scenario-colors").innerHTML=alternatives.length?[{label:"My plan",color:"#e6afb5"},...alternatives].map(v=>`<span><i style="background:${v.color}"></i>${v.label}</span>`).join(""):"";
     get("position56").textContent="";
     if(value==null){box.innerHTML="";return;}
     const female=fitted.distributions[1];
     const rank=female.rows.reduce((t,r)=>t+(r.score<value?r.weight:r.score===value ? .5*r.weight : 0),0)*100;
     const label=rank>99.9?">99,9":rank<.1?"<0,1":fmt(rank,1);
-    get("position56").textContent=(method.value==="legacy"&&source.value==="combined"?"The pooled datasets cover different measurements, so there is no personal percentile.":`Share of the female reference group with a lower index — ${label}%.`)+" +1 is the female group mean. It is neither a maximum nor a probability of how others will perceive you.";
-    const metrics=["weight_kg","fat_pct","waist","hip","shoulder_girth","shoulder_width","bust","underbust"];
+    get("position56").textContent=`Share of the female reference group with a lower index — ${label}%.`+" +1 is the female group mean. It is neither a maximum nor a probability of how others will perceive you.";
+    const metrics=["weight_kg","waist","hip","shoulder_girth","bust","underbust"];
     const row=(name,x,others,digits=2)=>`<tr><td>${name}</td><td>${fmt(x,digits)}</td>${others.map(n=>`<td>${fmt(n,digits)}</td>`).join("")}</tr>`;
     box.innerHTML=`<h3>What changes the score?</h3><p class="hint">${dateLabel(date.value,true)} · Since the forecast start ${show(value-points[0].mid)}</p>
       ${alternatives.length?`<div class="cards">${alternatives.map(v=>`<div class="stat"><small>${v.effect} · difference</small><strong>${show(value-interpolateScore(v.points,date.value))}</strong></div>`).join("")}</div>`:""}
@@ -2659,7 +1820,7 @@ async function renderScore(root, options) {
       <div class="table-wrap"><table><thead><tr><th>Metric</th><th>At the start</th><th>My plan</th>${alternatives.map(v=>`<th>${v.label}</th>`).join("")}</tr></thead><tbody>
       ${row("Index",points[0].mid,[value,...alternatives.map(v=>interpolateScore(v.points,date.value))],3)}
       ${metrics.map(k=>row(meta[k].label+" · "+meta[k].unit,med(origin,k),[at(forecast,k),...alternatives.map(v=>at(v.f,k))])).join("")}</tbody></table></div>
-      <p class="hint">Measure shoulder girth around both arms and your torso at the deltoids. For shoulder width, use the outermost points of the deltoids. Record the distance between bony landmarks separately.</p>`;
+      <p class="hint">Measure shoulder girth around both deltoids. Shoulder width is excluded from Score.</p>`;
   }
   const chart = attachChart(root.querySelector("canvas"), root.querySelector(".chart-tip"), () => ({
     series:[{label:copy.marker, points},...alternatives], unit:"", placeholder:copy.noData, selectedDate:date.value,
@@ -2672,72 +1833,24 @@ async function renderScore(root, options) {
     get("score-value").textContent = value == null ? "—" : (value > 0 ? "+" : "") + fmt(value, 3);
     get("score-subtitle").textContent = dateLabel(date.value, true);
     get("score-density").innerHTML = value == null ? "" : scoreDensityPlot(fitted, value, points, copy);
-    get("method-values").innerHTML=method.value==="legacy"?"":Object.entries(INDEX_METHODS).map(([k,v])=>{
-      const series=cache[k].points;
-      const n=series.length?interpolateScore(series,date.value):null;
-      return `<button type="button" aria-pressed="${method.value===k}" data-index="${k}"><small>${v}</small><strong>${n==null?"—":fmt(n,3)}</strong></button>`;
+    get("score-parts").innerHTML=SCORE_TERMS.map(({weight},i)=>{
+      const part=interpolateScore(points.map(p=>({date:p.date,mid:p.parts[i]})),date.value);
+      const label=["Waist","Shoulders","Bust"][i];
+      return `<div><small>${label} · ${Math.round(100*weight)}%</small><strong>${part==null?"—":(part>0?"+":"")+fmt(part,3)}</strong></div>`;
     }).join("");
+
     describe(value);chart.draw();
   }
-  function refit() {
-    const k=method.value, isNew=k!=="legacy";
-    for(const el of [source.parentElement,root.querySelector(".score-controls-checks"),get("score-fields").closest("details"),get("old-notes")]) el.hidden=isNew;
-    get("adjust-line").hidden=!(k==="mean4"||k==="morph");
-    get("new-notes").hidden=!isNew;
-    get("index-description").hidden=!isNew;
-    if(isNew){
-      cache ||= makeIndexSet(reference,forecast,options.person,ldaAdjusted);
-      points=cache[k].points;
-      fitted=points.length?cache[k].fit():null;
-      get("index-description").textContent=indexText[k];
-      get("new-help").innerHTML=indexHelp(cache,meta);
-      get("score-male").textContent="(n = 1 773)";
-      get("score-female").textContent="(n = 2 208)";
-      get("score-fit-note").textContent=fitted?`ANSUR I · Group means −1 and +1 · AUC on the original sample ${fmt(fitted.auc,3)}`:"Insufficient data for this index.";
-      const used=cache.needed.filter(f=>k==="mean4"||k==="extended"&&f!=="chest_breadth"||k==="nonlinear"&&["chest_breadth","hip_breadth"].includes(f));
-      get("score-warning").textContent=(used.length?"Estimated measurements "+used.map(f=>meta[f].label.toLowerCase()).join(", ")+". ":"")+
-        (["mean4","extended"].includes(k)?"The reference uses abdominal and hip girths to estimate upper hip girth. ":"")+"The index cannot predict how other people will see you.";
-      get("score-sources").innerHTML=`<a href="${scoreSources.ansur1[0]}" target="_blank" rel="noopener noreferrer">ANSUR I · 1988</a> · 3,981 people. Only this dataset includes bust, underbust and hip width together.`;
-      finishScore();return;
-    }
-    const cohort = reference[source.value];
-    const available = cohort.keys.filter(key => forecast.points.every(point => Number.isFinite(med(point, key)) && med(point,key)>0));
-    const controls = [];
-    if (heights.checked) controls.push("height_cm");
-    if (weights.checked) controls.push("weight_kg");
-    const choices = available.filter(key => !["height_cm","weight_kg"].includes(key));
-    const fields = choices.filter(key => !excluded.has(key));
-    get("score-fields").innerHTML = choices.map(key =>
-      `<label class="check"><input type="checkbox" value="${key}" ${excluded.has(key) ? "" : "checked"}> ${meta[key].label}</label>`).join("");
-    const missing = cohort.keys.filter(key => !available.includes(key));
-    get("score-missing").textContent = missing.length ? `${copy.missing} · ${missing.map(key => meta[key].label).join(", ")}` : "";
-    const urls = source.value==="combined" ? Object.values(scoreSources).flat() : scoreSources[source.value];
-    get("score-sources").innerHTML = `${copy.source} · ${urls.map((url, i) =>
-      `<a href="${url}" target="_blank" rel="noopener noreferrer">${source.value==="combined" ? ["ANSUR I","ANSUR II","NHANES","DXA","DXA · AG"][i] : i ? copy.regionalSource : copy.mainSource}</a>`).join(" · ")}`;
-    fields56=fields;controls56=controls;
-    fitted = fitReferenceScore(cohort, fields, controls);
-    const cv = p=>controls.map(k=>med(p,k));
-    const fv = p=>fields.map(k=>med(p,k));
-    points = fitted ? forecast.points.map(p=>({date:p.date,mid:fitted.project(fv(p),cv(p))})) : [];
-    get("score-male").textContent = fitted ? `(n = ${fmt(fitted.distributions[0].count, 0)})` : "";
-    get("score-female").textContent = fitted ? `(n = ${fmt(fitted.distributions[1].count, 0)})` : "";
-    get("score-fit-note").textContent = fitted ? `${copy.auc} · ${fmt(fitted.auc, 5)}` : "";
-    const warnings = [];
-    if (!fitted) warnings.push(fields.length ? copy.invalid : copy.empty);
-    if (fitted?.auc < .75) warnings.push(copy.weak);
-    if (fitted && fields.includes("bust") &&
-        fitted.project(fv(origin).map((v,i)=>v+Number(fields[i]==="bust")),cv(origin)) < fitted.project(fv(origin),cv(origin))) {
-      warnings.push(document.documentElement.lang === "en"
-        ? "With these correlated measurements, increasing bust alone lowers this score. It does not measure treatment progress."
-        : "For this combination of related measurements, increasing bust alone lowers the score. It does not measure HRT success.");
-    }
-    const outside = fitted ? [...new Set(forecast.points.flatMap(p=>fitted.outside(cv(p))))] : [];
-    if(outside.length) warnings.push(copy.outside+" · "+outside.map(k=>meta[k].label).join(", "));
-    const unavailable = fitted ? fields.filter(k=>!fitted.used.has(k)) : [];
-    if(unavailable.length) warnings.push((document.documentElement.lang==="en" ? "Insufficient data" : "Insufficient data")+" · "+unavailable.map(k=>meta[k].label).join(", "));
-    get("score-warning").textContent = warnings.join(" ");
+  function refit(){
+    get("score-male").textContent="(n = 1 773)";
+    get("score-female").textContent="(n = 2 208)";
+    get("score-fit-note").textContent=fitted?"ANSUR I · Group means of −1 and +1.":"Insufficient data for Score.";
+    get("score-warning").textContent=set.needed.length?"Some values come from estimates or earlier entries. "+set.needed.map(k=>meta[k].label).join(", "):"";
+    get("new-help").textContent="We scale each log circumference ratio to ANSUR I group means, apply 0.8 × tanh(z) + 0.2 × z to soften extreme values, then restore group means of −1 and +1 before weighting. Weights and saturation are model assumptions. The formula has not been validated against ratings of whole bodies.";
+    get("score-sources").innerHTML='<a href="https://www.openlab.psu.edu/datasets/ansur/" target="_blank" rel="noopener noreferrer">ANSUR I · 1988</a> · <a href="https://doi.org/10.1016/j.paid.2013.10.015" target="_blank" rel="noopener noreferrer">Fink et al. (2014)</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/6668535/" target="_blank" rel="noopener noreferrer">Lippa (1983)</a>';
     finishScore();
   }
+
   function finishScore(){
     refreshComparisons();
     get("score-table").innerHTML = points.length ? `<table><thead><tr><th>${copy.date}</th><th>${copy.axis}</th></tr></thead>
@@ -2747,17 +1860,8 @@ async function renderScore(root, options) {
     updateDate();
   }
 
-  source.onchange = () => { scorePreferences.source = source.value; refit(); };
-  weights.onchange = () => { scorePreferences.weight = weights.checked; refit(); };
-  heights.onchange = () => { scorePreferences.height = heights.checked; refit(); };
   date.oninput = updateDate;
-  get("score-fields").onchange = ({target}) => {
-    if (target.checked) excluded.delete(target.value);
-    else excluded.add(target.value);
-    const key = target.value;
-    refit();
-    get("score-fields").querySelector(`[value="${key}"]`)?.focus();
-  };
+
   get("score-table").onclick = ({target}) => {
     const button = target.closest("[data-date]");
     if (button) { date.value = button.dataset.date; updateDate(); }
@@ -2767,8 +1871,8 @@ async function renderScore(root, options) {
     try{
       const f=await calculate(scoreKeys,signal,plan.settings);
       if(signal.aborted)return;
-      const results=[false,true].map(adj=>makeIndexSet(reference,f,options.person,adj));
-      variants.push({...plan,f,results});
+      variants.push({...plan,f,points:makeIndexSet(reference,f,options.person).visual.points});
+
     }catch(error){
       if(signal.aborted)return;
       comparisonError="Some comparisons are unavailable over this time period.";
@@ -2784,11 +1888,11 @@ const dateLabel = (date, full = false) => new Intl.DateTimeFormat("en-GB", {
   day: full ? "numeric" : undefined, month: "short", year: "numeric", timeZone: "UTC"
 }).format(new Date(time(date)));
 
-function attachChart(canvas, tooltip, data) {
+function plotBase7(canvas, tooltip, data) {
   let hit = [];
-  let colors = ["#cfb1ff", "#f3a8cd", "#a7e4c4", "#91c5ff", "#ffcb98"];
+  let colors = ["#e6afb5", "#9ec9e5", "#9ed0bc", "#91c5ff", "#ffcb98"];
   function draw() {
-    const {series, unit, interval, placeholder, selectedDate} = data();
+    const {series, unit, interval, placeholder, selectedDate, dataRange} = data();
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2800,7 +1904,7 @@ function attachChart(canvas, tooltip, data) {
     hit = [];
     c.font = "11px system-ui, sans-serif";
     if (!all.length) {
-      c.fillStyle = "#b7adbf"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillStyle = "#bec1c6"; c.textAlign = "center"; c.textBaseline = "middle";
       const words = placeholder.split(" ");
       const rows = [""];
       for (const word of words) {
@@ -2812,13 +1916,15 @@ function attachChart(canvas, tooltip, data) {
       return;
     }
     const dates = all.map(p => time(p.date));
-    const minX = Math.min(...dates), maxX = Math.max(...dates);
+    const minX = dataRange?.[0] ?? Math.min(...dates), maxX = dataRange?.[1] ?? Math.max(...dates);
     let minY = Infinity, maxY = -Infinity;
     for (const row of all) {
       minY = Math.min(minY, (interval ? row.lo : null) ?? row.mid);
       maxY = Math.max(maxY, (interval ? row.hi : null) ?? row.mid);
     }
-    const spread = maxY - minY || Math.max(Math.abs(minY) * .06, .2);
+    const minSpan=["см","cm","kg","кг","%"].includes(unit)?2:.02;
+    if(maxY-minY<minSpan){const mid=(maxY+minY)/2;minY=mid-minSpan/2;maxY=mid+minSpan/2;}
+    const spread=maxY-minY;
     minY -= spread * .12; maxY += spread * .12;
     const xx = date => maxX === minX ? (area.left + area.right) / 2 : area.left + (time(date) - minX) / (maxX - minX) * (area.right - area.left);
     const yy = value => area.bottom - (value - minY) / (maxY - minY) * (area.bottom - area.top);
@@ -2826,9 +1932,9 @@ function attachChart(canvas, tooltip, data) {
     for (let i = 0; i <= 4; i++) {
       const value = minY + (maxY - minY) * i / 4;
       const y = yy(value);
-      c.strokeStyle = "#302b3a"; c.lineWidth = 1;
+      c.strokeStyle = "#393c40"; c.lineWidth = 1;
       c.beginPath(); c.moveTo(area.left, y); c.lineTo(area.right, y); c.stroke();
-      c.fillStyle = "#a398ae"; c.fillText(fmt(value, spread < .02 ? 4 : spread < 2 ? 2 : 1), area.left - 8, y);
+      c.fillStyle = "#b4b8be"; c.fillText(fmt(value, spread < .02 ? 4 : spread < 2 ? 2 : 1), area.left - 8, y);
     }
     c.textAlign = "center"; c.textBaseline = "top";
     const ticks = minX === maxX ? 1 : width < 410 ? 3 : 5;
@@ -2852,42 +1958,23 @@ function attachChart(canvas, tooltip, data) {
       if (interval && band.length > 1) {
         c.beginPath(); band.forEach((p, i) => i ? c.lineTo(xx(p.date), yy(p.hi)) : c.moveTo(xx(p.date), yy(p.hi)));
         [...band].reverse().forEach(p => c.lineTo(xx(p.date), yy(p.lo)));
-        c.closePath(); c.fillStyle = "#b18fef36"; c.fill();
+        c.closePath(); c.fillStyle = "#e6afb52e"; c.fill();
       }
       c.beginPath(); c.strokeStyle = color; c.lineWidth = line.observed ? 1.5 : 2.5;
-      if (line.observed) c.setLineDash([4, 4]);
+      if (line.estimated) c.setLineDash([6, 5]);
       points.forEach((p, i) => i ? c.lineTo(xx(p.date), yy(p.mid)) : c.moveTo(xx(p.date), yy(p.mid)));
       c.stroke(); c.setLineDash([]);
       points.forEach(p => {
         const x = xx(p.date), y = yy(p.mid);
         if (line.observed || points.length === 1) {
-          c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fillStyle = color; c.fill();
+          c.beginPath(); c.arc(x,y,4,0,Math.PI*2); c.fillStyle=p.suggested?"#202225":color;c.fill();c.strokeStyle=color;c.stroke();
         }
         hit.push({x, y, p, color, label:line.label, unit});
       });
     });
   }
-  function hover(event) {
-    const rect = canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left, y = event.clientY - rect.top;
-    const nearest = hit.reduce((best, item) => {
-      const distance = Math.hypot(item.x - x, item.y - y);
-      return distance < best.distance ? {distance, item} : best;
-    }, {distance: 28}).item;
-    tooltip.hidden = !nearest;
-    if (!nearest) return;
-    const {p,label,unit} = nearest;
-    tooltip.textContent = `${dateLabel(p.date, true)} · ${label}: ${fmt(p.mid, 2)} ${unit}`;
-    tooltip.style.left = `${Math.max(3, Math.min(nearest.x + 10, rect.width - tooltip.offsetWidth - 3))}px`;
-    tooltip.style.top = `${Math.max(2, nearest.y - 34)}px`;
-  }
-  canvas.addEventListener("pointermove", hover);
-  canvas.addEventListener("pointerleave", () => { tooltip.hidden = true; });
-  const observer = new ResizeObserver(draw);
-  observer.observe(canvas);
-  return {draw, destroy: () => observer.disconnect()};
+  return {draw, hits:()=>hit};
 }
-
 const key = "silhouette-anthropometry-v1";
 const blank = () => ({
   version: 1,
@@ -2948,6 +2035,7 @@ function validate(data, metadata) {
     const input = data.profile[key];
     if (typeof input === "number" || typeof input === "string") v.profile[key] = input;
   }
+  if(data.profile.neverTrained===true)v.profile.neverTrained=true;
   v.scenario = scenarioFrom(data.scenario);
   v.visitFields = visitFieldsFrom(data.visitFields, metadata);
   const names = new Set();
@@ -2986,6 +2074,7 @@ function validate(data, metadata) {
     }
     copy.fields = visitFieldsFrom(visit.fields, metadata);
     copy.sigma = Object.fromEntries(Object.entries(visit.sigma ?? {}).filter(([k,val]) => metadata[k]?.sigma && Number.isFinite(val) && val > 0));
+    if(["previous","next","between"].includes(visit.weightSource))copy.weightSource=visit.weightSource;
     v.visits.push(copy);
   }
   v.visits.sort((a,b) => a.date.localeCompare(b.date));
@@ -2997,7 +2086,7 @@ function load(metadata) {
   let raw;
   try { raw = localStorage.getItem(key); }
   catch { return blank(); }
-  if (!raw) return demo();
+  if (!raw) return blank();
   try { return validate(JSON.parse(raw), metadata); }
   catch { return blank(); }
 }
@@ -3019,8 +2108,11 @@ const pick=(ru,en)=>englishRelease?en:ru;
 function renderSources(data) {
   const groups=[...new Set(data.primary.map(r=>r.group))];
   const link=([title,url])=>referenceLink({title,url});
-  const [report,...archive]=data.docs;
+  const [report,scoreReport,...archive]=data.docs;
   return `<section class="card reader">
+  <h2>Score · 7.0</h2>
+  <p>${pick("Талия 40%, обхват плеч 18%, грудь 42%. Источники помогают выбрать признаки. Точные веса и насыщение заданы в проекте.","Waist 40%, shoulder girth 18%, bust 42%. Studies informed the choice of features. Weights and saturation are project assumptions.")}</p>
+  <p>${link(scoreReport)}</p>
   <h2>${pick("Как проверяли 6.3","How version 6.3 was tested")}</h2>
   <p>${pick("Проверили 13 механизмов в трёх планах и отдельно сравнили вклад тканей, групповой калибровки и журнала. По 21 участнице средняя абсолютная ошибка на три месяца при неизменном весе составила 2,10 см для талии и 2,24 см для бёдер. Для бёдер повтор последней мерки дал меньшую среднюю ошибку.","We tested 13 mechanisms under three plans and compared tissue, group and journal effects. Across 21 participants, three-month mean absolute errors at constant planned weight were 2.10 cm for waist and 2.24 cm for hips. Repeating the last hip measurement gave a lower mean error.")}</p>
   <p>${link(report)}</p>
@@ -3056,7 +2148,7 @@ const main = document.querySelector("main");
 const dialog = document.querySelector("#dialog");
 const tabs = ["waist", "hip", "bust", "underbust", "shoulder_girth", "shoulder_width", "weight_kg", "fat_pct"];
 const tapeKeys = ["waist", "hip", "abdomen", "waist_nhanes"];
-const pages = {forecast:"Forecasts", journal:"Measurements", profile:"Profile & plans", score:"Anthropometric score", guide:"Guide", sources:"Sources"};
+const pages = englishRelease?{home:"Home",journal:"Measurements",forecast:"Forecast",profile:"My plan",score:"Body proportions",guide:"How to use",sources:"About",research:"Forecast details"}:{home:"Главная",journal:"Замеры",forecast:"Прогноз",profile:"Мой план",score:"Пропорции тела",guide:"Как пользоваться",sources:"О модели",research:"Разбор прогноза"};
 const fmtUnits = key => meta[key].unit;
 const acc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today = () => {
@@ -3108,9 +2200,10 @@ function metricOptions(include) {
 }
 let checkTask62;
 function route() {
+  stopTour7(); clearTimeout(debounce);
   checkTask62?.abort();checkTask62=null;
   const [next, selectedDate, method] = location.hash.slice(1).split("/");
-  page = Object.hasOwn(pages, next) ? next : "forecast";
+  page = Object.hasOwn(pages, next) ? next : "home";
   request?.abort(); requestToken++; chart?.destroy(); chart = null;
   document.querySelector("#breadcrumb").textContent = "Personal workspace / " + pages[page];
   document.querySelectorAll("nav a").forEach(a => {
@@ -3118,20 +2211,23 @@ function route() {
     else a.removeAttribute("aria-current");
   });
   document.title = `${pages[page]} · Silhouette`;
-  if (page === "forecast") renderForecast();
+  wireHelp7();
+  if(page==="home") home7();
+  if(isForecast7()) renderForecast();
   if (page === "journal") renderJournal();
   if (page === "profile") renderProfilePage();
   if (page === "score") {
+    if(!ready7())return need7();
     request = new AbortController();
     renderScore(main, {meta, hero, banner:demoBanner(), selectedDate, method,person:data, signal:request.signal,
       calculate:(keys, signal, override={}) => calculate({...data,scenario:{...data.scenario,...override}}, signal, keys), readReference:loadScoreReference});
     main.querySelector("#start-own")?.addEventListener("click", () => confirmOwn());
   }
-  if (page === "guide") main.innerHTML = guide;
+  if (page === "guide") {main.innerHTML = guide;atlasLinks7(main.firstElementChild)}
   if (page === "sources") {
-    main.innerHTML = hero("Sources", "The data behind Silhouette and how the forecasts were tested.") +
+    main.innerHTML = hero("About", "The data behind Silhouette and how the forecasts were tested.") +
       '<section class="prose" id="source-list" aria-live="polite"></section>';
-    showSources();
+    main.querySelector(".hero").insertAdjacentHTML("afterend",researchLink7());showSources();
   }
 }
 
@@ -3166,12 +2262,12 @@ ${field("referenceWeight","Reference weight, kg",p.referenceWeight,'type="number
       </div>
     </div></section>
     <section class="card"><header><h2><i>03</i> Weight</h2></header>
-    <div class="form">${select("weightMode","Weight trajectory",s.weightMode,[["stable","Weight at the forecast start"],["target","Target weight at the end of the forecast"],["schedule","Weight milestones by month"],["model","Modelled weight trajectory"]])}
+    <div class="form">${select("weightMode","Weight trajectory",s.weightMode,[["stable","Weight at the forecast start"],["target","Target weight at the end of the plan"],["schedule","Weight milestones by month"],["model","Modelled weight trajectory"]])}
         <div id="target-weight">${field("targetWeight","End weight, kg",s.targetWeight,'type="number" step="any" min="20" max="350" required')}</div>
         <div id="weight-plan"><p class="hint">Weight changes linearly between milestones and stays at the final milestone thereafter.</p>${planEditor("weight",s.weightSchedule)}</div>
 </div></section>
     <section class="card"><header><h2><i>04</i> Training</h2></header>
-    <div class="form"><h3>Before the forecast</h3><div class="fields">${field("trainingDate","Training start date",p.trainingDate,'type="date"',"You can also enter accumulated training time in an individual entry.")}${select("trainingFocus","Training focus before the forecast",p.trainingFocus,[["balanced","Full body"],["lower","Lower body"]])}${field("pastTrainingRate","Average training rate before the forecast",p.pastTrainingRate ?? .5,'type="number" step="any" min="0" max="1" required',"1 equals one equivalent month per calendar month; 0.5 equals half.")}
+    <div class="form"><h3>Before the forecast</h3><div class="fields"><div class="history-choice7">${check("neverTrained","I’ve never trained",p.neverTrained)}${field("trainingDate","Training start date",p.trainingDate,'type="date"',"You can also enter accumulated training time in an individual entry.")}</div>${select("trainingFocus","Training focus before the forecast",p.trainingFocus,[["balanced","Full body"],["lower","Lower body"]])}${field("pastTrainingRate","Average training rate before the forecast",p.pastTrainingRate ?? .5,'type="number" step="any" min="0" max="1" required',"1 equals one equivalent month per calendar month; 0.5 equals half.")}
     </div><h3>During the forecast</h3><div class="fields">${select("futureFocus","Future training focus",s.futureFocus ?? "inherit",[["inherit","Same as before the forecast"],["balanced","Full body"],["lower","Lower body"]])}${field("trainingRate","Training rate at forecast start",s.trainingRate,'type="number" min="0" max="1" step="any" required',"0 pauses progress, 0.5 adds half a month of experience each month, and 1 adds a full month. This estimate does not specify sets or loads.")}</div><p class="hint">Lower-body training primarily targets the glutes and legs. The arms and upper torso receive 12% of the assumed local maximum stimulus. This choice applies from the forecast start.</p>${planEditor("training",s.trainingSchedule)}
     </div></section>
     <div class="actions plan-save"><button class="button primary" type="submit">Save profile and plans</button><a href="#forecast">Go to forecasts</a></div>
@@ -3197,10 +2293,14 @@ function demoBanner() {
   return data.example ? '<p class="message demo-banner">This demo journal uses fictional data. <button class="button subtle" id="start-own">Create my journal</button></p>' : "";
 }
 function renderProfilePage() {
-  main.innerHTML = hero("Profile & plans", "Set the starting point and assumptions for the current scenario.") +
+  main.innerHTML = hero("My plan", "Set the starting point and assumptions for the current scenario.") +
     demoBanner() + renderProfile();
+  main.querySelector("#target-weight").parentNode.insertAdjacentHTML("afterbegin",field("deadline",pick("Срок плана, мес.","Plan length, months"),data.scenario.horizon,'type="number" step="1" min="1" max="60" required',pick("Срок достижения цели и подбора веса. Масштаб графика его не меняет.","Time to target and weight search. Chart zoom never changes it.")));
+  main.insertAdjacentHTML("beforeend",`<details class="card scenarios"><summary>${pick("Сценарии и расчёт","Scenarios and model")}</summary>${renderForecastSettings()}</details>`);
+  setupForecastSettings();
   main.querySelector("#start-own")?.addEventListener("click",()=>confirmOwn());
   const form = main.querySelector("#plan-form");
+  trainingChoice7(form);
   const controls = form.elements;
   const progArea=form.querySelector("#progesterone-options");
   const progDetails=progArea.querySelector("details");
@@ -3263,7 +2363,7 @@ function renderProfilePage() {
   }
   form.onsubmit = async event => {
     event.preventDefault();
-    const scenario = {...data.scenario, weightMode:controls.weightMode.value,
+    const scenario = {...data.scenario, horizon:numberInput(form,"deadline"), weightMode:controls.weightMode.value,
       targetWeight:numberInput(form,"targetWeight") ?? "", weightSchedule:stages("weight"),
       futureFocus:controls.futureFocus.value, trainingRate:numberInput(form,"trainingRate"), trainingSchedule:stages("training"),
       continueHrt:controls.continueHrt.checked, progesterone:controls.progesterone.checked,
@@ -3280,6 +2380,7 @@ function renderProfilePage() {
       forecastOrigin:form.elements.forecastOrigin.value, age:numberInput(form,"age"), height:numberInput(form,"height"),
       referenceWeight:numberInput(form,"referenceWeight") ?? "", trainingFocus:form.elements.trainingFocus.value,
       trainingDate:form.elements.trainingDate.value, pastTrainingRate:numberInput(form,"pastTrainingRate") }};
+    saveTraining7(form,candidate.profile);
     if(data.example && ["height","age","referenceDate","referenceWeight"].some(k=>String(candidate.profile[k])!==String(data.profile[k]))){
       if(!confirm("You changed the starting point of the example. Create a personal journal with these settings and no example entries?")) return;
       candidate.example=false;candidate.visits=[];candidate.profile.forecastOrigin="";
@@ -3318,14 +2419,14 @@ function setupForecastSettings() {
     const {tapeMode, band, spatial} = form.elements;
     Object.assign(data.scenario, {familyShift:Number(form.elements.familyShift.value),tapeMode:tapeMode.value, band:band.value, spatial:spatial.value});
     if (!data.scenario.spatial && meta[metric].group === "Spatial model") metric = "waist";
-    persist(); renderForecast();
+    persist(); route();
   };
   saved.onchange = () => {
     if (saved.value === "") { remove.disabled = true; activeScenario = ""; return; }
     activeScenario = saved.value;
     const entry = data.savedScenarios[Number(activeScenario)];
-    data.scenario = scenarioFrom(entry.settings);
-    persist(); renderForecast(); notice(`Scenario “${entry.name}” loaded`);
+    data.scenario = scenarioFrom(entry.settings);viewMonths7=null;result=null;
+    persist(); route(); notice(`Scenario “${entry.name}” loaded`);
   };
   main.querySelector("#save-scenario").onclick = () => {
     const current = activeScenario === "" ? "" : data.savedScenarios[Number(activeScenario)].name;
@@ -3342,18 +2443,18 @@ function setupForecastSettings() {
       if (index < 0) index = data.savedScenarios.length;
       data.savedScenarios[index] = {name,settings:scenarioFrom(data.scenario)};
       activeScenario = String(index);
-      persist(); dialog.close(); renderForecast(); notice("Scenario saved");
+      persist(); dialog.close(); route(); notice("Scenario saved");
     };
   };
   remove.onclick = () => {
     if (activeScenario === "" || !confirm("Delete the saved scenario? The current forecast keeps its settings.")) return;
     data.savedScenarios.splice(Number(activeScenario),1);
     activeScenario = "";
-    persist(); renderForecast(); notice("Scenario deleted");
+    persist(); route(); notice("Scenario deleted");
   };
 }
 
-const FORECAST_INDICES={...INDEX_METHODS,legacy:"Original score · 5.4"};
+const FORECAST_INDICES=INDEX_METHODS;
 const legacyKeys=["waist_nhanes","arm_girth_nhanes","fat_pct","bone_mineral_kg","appendicular_lean_soft_kg","android_gynoid_fat_ratio","dxa_vat_kg"];
 let showBand=false, shelf="Overview";
 function forecastGroups(){
@@ -3366,40 +2467,33 @@ function forecastGroups(){
   return groups;
 }
 async function addIndices(current,person){
-  const set=makeIndexSet(await loadScoreReference(),current,person,ldaAdjusted);
+  const set=makeIndexSet(await loadScoreReference(),current,person);
   for(const k of Object.keys(INDEX_METHODS)){
     current.points.forEach((p,i)=>{p.values[k]=[null,set[k].points[i]?.mid??null,null]});
   }
   current.approx=set.needed;
-  const raw=await loadScoreReference();
-  const cohort=scorePreferences.source==="combined"?combineReferences(raw):raw[scorePreferences.source];
-  const available=cohort.keys.filter(k=>current.points.every(p=>p.values[k]?.[1]>0));
-  const controls=["height_cm","weight_kg"].filter((k,i)=>available.includes(k)&&(i?scorePreferences.weight:scorePreferences.height));
-  const fields=available.filter(k=>!["height_cm","weight_kg"].includes(k)&&!scorePreferences.excluded.has(k));
-  const fit=fitReferenceScore(cohort,fields,controls);
-  for(const p of current.points){
-    const value=k=>p.values[k]?.[1];
-    p.values.legacy=[null,fit?.project(fields.map(value),controls.map(value))??null,null];
-  }
+
 }
 function renderForecast(){
+  if(!ready7())return need7();
+  if(!viewMonths7)viewMonths7=data.scenario.horizon;
   const s=data.scenario;
   if(!s.spatial && meta[metric].group==="Spatial model") metric="waist";
   const groups=forecastGroups();
   shelf=Object.keys(groups).find(g=>groups[g].includes(metric))||"Overview";
   result=null;
-  main.innerHTML=hero("Forecasts","Choose a group, a measurement and how far ahead to look.",'<a href="#profile" class="button">Edit plans</a>')+demoBanner()+
+  main.innerHTML=hero("Forecast","Choose a group, a measurement and how far ahead to look.",'<a href="#profile" class="button">Edit plans</a>')+demoBanner()+
     `<div class="stack"><section class="card chart-card outlook">
     <div id="shelves" aria-label="Metric group">${Object.keys(groups).map(g=>`<button data-group="${g}">${g}</button>`).join("")}</div>
     <div class="tabs" id="metric-row" aria-label="Metrics"></div>
     <header class="chart-head"><div><h2 id="metric-title"></h2><p id="chart-subtitle"></p></div>
-    <div class="range" aria-label="Forecast horizon">${[1,3,6,12,24,36,60].map(h=>`<button data-horizon="${h}" aria-pressed="${s.horizon===h}">${h} mo.</button>`).join("")}</div></header>
+    <div class="range" aria-label="Forecast horizon">${[...new Set([1,3,6,12,24,36,60,data.scenario.horizon])].sort((a,b)=>a-b).map(h=>`<button data-horizon="${h}" aria-pressed="${viewMonths7===h}">${h} mo.</button>`).join("")}</div></header>
     <div class="cards" id="forecast-stats"></div>
     ${chartHTML}
     <div class="legend"><span><i></i><b id="trace-name"></b></span><span id="observed-label"><i class="point"></i>Your measurements</span>
       <label id="interval-wrap" class="check"><input type="checkbox" id="interval-check" ${showBand?"checked":""}>Show the P5–P95 range</label>
-      <label id="adjust-wrap" class="check"><input type="checkbox" id="forecast-adjust" ${ldaAdjusted?"checked":""}>Adjust LDA for age, height and BMI</label>
-      <span id="held-label" hidden><i style="background:#a7e4c4"></i><b id="held-text"></b></span>
+
+      <span id="held-label" hidden><i style="background:#9ed0bc"></i><b id="held-text"></b></span>
       <a id="open-score"></a></div>
     <p class="hint" id="index-hint"></p>
     <details id="structure63" hidden><summary>${pick("Из чего складывается изменение","What drives the change")}</summary><div id="parts63"></div></details>
@@ -3411,14 +2505,14 @@ function renderForecast(){
     <p id="forecast-status" class="status-line" role="status"></p>
     <details><summary>Values by date</summary><div id="quantile-table" class="table-wrap"></div></details>
     </section>
-    <details class="card scenarios"><summary>Saved scenarios</summary>${renderForecastSettings()}</details>
+
     <p class="hint">Research model for adults. <a href="#guide">How to read the forecast</a></p></div>`;
   main.querySelector("#start-own")?.addEventListener("click",()=>confirmOwn());
-  setupForecastSettings();
+  arrangeForecast7();
   main.querySelectorAll("[data-horizon]").forEach(b=>b.onclick=()=>{
-    s.horizon=+b.dataset.horizon;
+    viewMonths7=+b.dataset.horizon;
     main.querySelectorAll("[data-horizon]").forEach(x=>x.setAttribute("aria-pressed",x===b));
-    result=null;showForecast();persist();updateForecast();
+    result=null;chart?.reset?.();showForecast();updateForecast();
   });
   const row=main.querySelector("#metric-row");
   function paintShelf(){
@@ -3431,28 +2525,25 @@ function renderForecast(){
   });
   row.onclick=e=>{if(e.target.dataset.metric) selectMetric(e.target.dataset.metric)};
   main.querySelector("#interval-check").onchange=e=>{showBand=e.target.checked;showForecast()};
-  main.querySelector("#forecast-adjust").onchange=async e=>{
-    ldaAdjusted=e.target.checked;
-    if(result){const target=result;await addIndices(target,data);if(target.held)await addIndices(target.held,data);if(target===result)showForecast();}
-  };
+
   paintShelf();chart?.destroy();
   chart=attachChart(main.querySelector("canvas"),main.querySelector(".chart-tip"),forecastChart);
   showForecast();updateForecast();
 }
 function selectMetric(key){
-  metric=key;
+  metric=key;chart?.reset?.();
   main.querySelectorAll("[data-metric]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.metric===key));
   showForecast();
   if(!result?.points[0]?.values?.[key])updateForecast();
 }
 
 function actual(key) {
-  const cutoff = page === "forecast" && data.profile.forecastOrigin;
+  const cutoff = isForecast7() && data.profile.forecastOrigin;
   return data.visits.filter(v => !cutoff || v.date <= cutoff).flatMap(v => {
     let n = key === "weight_kg" ? v.weight : key === "height_cm" ? v.height : v.obs[key];
     if (key === "breast_difference" && n == null && v.obs.bust != null && v.obs.underbust != null) n = v.obs.bust - v.obs.underbust;
     if (key === "wh_ratio" && v.obs.waist != null && v.obs.hip) n = v.obs.waist/v.obs.hip;
-    return n == null ? [] : [{date:v.date, mid:n}];
+    return n == null ? [] : [{date:v.date, mid:n,suggested:key==="weight_kg"&&!!v.weightSource}];
   });
 }
 function displayValues(row) {
@@ -3465,9 +2556,9 @@ function forecastChart() {
     const [lo,mid,hi] = displayValues(row); return {date:row.date,lo,mid,hi};
   }) ?? [];
   return {unit:fmtUnits(metric), interval:showBand&&!FORECAST_INDICES[metric], placeholder:result?"Changes over time are unavailable for this measurement.":data.profile.height?"Preparing your forecast…":"Complete your profile to see a forecast.",
-    series:[{label:"Your measurements", color:"#f3a8cd", observed:true, points:actual(metric)},
-            {label:"Forecast", color:"#cfb1ff", points:trace},
-            ...(FORECAST_INDICES[metric]&&result?.held?[{label:"At starting weight",color:"#a7e4c4",points:result.held.points.map(p=>({date:p.date,mid:p.values[metric]?.[1]}))}]:[])]};
+    series:[{label:"Your measurements", color:"#9ec9e5", observed:true, points:actual(metric)},
+            {label:"Forecast", color:"#e6afb5", points:trace,estimated:estimated7()},
+            ...(FORECAST_INDICES[metric]&&result?.held?[{label:"At starting weight",color:"#9ed0bc",points:result.held.points.map(p=>({date:p.date,mid:p.values[metric]?.[1]}))}]:[])]};
 }
 async function evaluate62(source,series,key,signal,notify,run){
   const events=series.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-13);
@@ -3612,9 +2703,10 @@ function showForecast(){
   el("held-text").textContent=held==null?"":"At starting weight · "+fmt(held,3);
   const delta=last==null||first==null?null:last-first;
   const number=v=>v==null?"—":`${fmt(v,idx?3:2)} ${unit}`;
-  const labels=[["At the start",number(first)],[`In ${data.scenario.horizon} mo.`,number(last)],["Change",(delta>0?"+":"")+number(delta)]];
+  const labels=[["At the start",number(first)],[`In ${viewMonths7} mo.`,number(last)],["Change",(delta>0?"+":"")+number(delta)]];
   el("forecast-stats").innerHTML=labels.map(([l,v])=>`<div class="stat"><small>${l}</small><strong>${v}</strong></div>`).join("");
   el("metric-title").textContent=meta[metric].label;
+  if(page==="research"){
   setupCheck62(el);
   const parts=result?.contributions63?.[metric];
   el("structure63").hidden=!parts;
@@ -3640,30 +2732,32 @@ function showForecast(){
       ["leanTime",pick("Параметр времени безжировой массы","Lean response time parameter"),scale],
       ["trainingTime",pick("Временной масштаб тренировок","Training timescale"),scale]];
     let note=err?pick("Последний замер","Latest reading")+" · "+acc(meta[metric].label)+" · σ "+fmt(err.used,2)+" "+cm+
-      (err.manual?pick(" (задана вручную)"," (manual)"):"")+"<br>"+pick("Повторов в этой анкете","Readings in this entry")+" · "+err.count+
+      (err.manual?pick(" (задана вручную)"," (manual)"):"")+"<br>"+pick("Повторов в этой записи","Readings in this entry")+" · "+err.count+
       " &nbsp; "+pick("Разброс повтора с учётом журнала","Pooled repeat SD")+" · "+fmt(err.repeat,2)+" "+cm+
       "<br>"+pick("При одном замере в другой день","One reading on another day")+" · σ "+fmt(err.single,2)+" "+cm:"";
     const velocity=result?.rates61?.[metric];
     if(velocity!=null)note+="<br>"+pick("Временная скорость на последнюю дату","Temporary rate at last observation")+" · "+fmt(velocity,3)+" "+acc(meta[metric].unit)+"/"+scale;
     detail.innerHTML=(note?"<p>"+note+"</p>":"")+
-      '<p class="hint">'+pick("Оценки скрытых параметров по всем доступным анкетам. Диапазон P5–P95 показывает неопределённость модели. Параметры, о которых мало данных, остаются близки к групповым. Потенциал включает уже прошедший рост.","Latent estimates from all available entries. P5–P95 reflects model uncertainty. Weakly observed traits remain close to the prior. Growth potential includes past growth.")+'</p>'+
+      '<p class="hint">'+pick("Оценки скрытых параметров по всем доступным замерам. Диапазон P5–P95 показывает неопределённость модели. Параметры, о которых мало данных, остаются близки к групповым. Потенциал включает уже прошедший рост.","Latent estimates from all available entries. P5–P95 reflects model uncertainty. Weakly observed traits remain close to the prior. Growth potential includes past growth.")+'</p>'+
       '<div class="table-wrap"><table><thead><tr><th>'+pick("Параметр","Parameter")+'</th><th>'+pick('До журнала','Prior')+'</th><th>P50</th><th>P5–P95</th></tr></thead><tbody>'+
       rows.filter(([k])=>param[k]).map(([k,label,u])=>`<tr><td>${label} ${u}</td><td>${fmt(result.prior61[k][1],2)}</td><td>${fmt(param[k][1],2)}</td><td>${fmt(param[k][0],2)} – ${fmt(param[k][2],2)}</td></tr>`).join("")+'</tbody></table></div>';
   }
+  }
   el("interval-wrap").hidden=idx;
-  el("adjust-wrap").hidden=!(metric==="mean4"||metric==="morph");
+
   el("observed-label").hidden=idx||!actual(metric).length;
   el("trace-name").textContent=idx?"Index based on forecast measurements":"Forecast median";
+  markEstimate7(el("trace-name"));
   el("chart-subtitle").textContent=start&&last==null?"No forecast for this measurement over the selected period.":start?dateLabel(start.date,true)+" — "+dateLabel(end.date,true):"";
   const url=d=>`#score/${d}${idx?"/"+metric:""}`;
   el("open-score").hidden=!idx||!end;
   if(end){el("open-score").href=url(end.date);el("open-score").textContent="Explore the changes →";}
   el("index-hint").hidden=!idx&&!band;
-  el("index-hint").textContent=metric==="legacy"?"Original 5.4 scale · "+(scoreNames[scorePreferences.source]||"Combined ANSUR I, ANSUR II and NHANES reference")+". You can change the measurements and adjustments on the score page.":idx?indexText[metric]+" On the ANSUR I scale, −1 and +1 mark the male and female group means. Values can fall outside this range."+(["mean4","extended","nonlinear"].includes(metric)?" Some proportions are estimated. The score page lets you compare the effects of weight and training.":""):
+  el("index-hint").textContent=idx?"Score · waist 40%, shoulders 18%, bust 42%.":
     (data.scenario.band==="measurement"&&end?.measurement[metric]?"Includes the estimated error of a future measurement. ":"")+"The shaded area covers the middle 90% of model estimates. Individual accuracy is unknown.";
   main.querySelector("canvas").setAttribute("aria-label",`Forecast · ${meta[metric].label}`);
   el("quantile-table").innerHTML=last==null?'<p class="hint">No values yet.</p>':
-    `<table><thead><tr><th>Date</th>${band?"<th>P5</th>":""}<th>${idx?"Index":"Median"}</th>${band?"<th>P95</th>":""}<th>Score</th></tr></thead><tbody>${pts.map(p=>`<tr><td>${dateLabel(p.date,true)}</td>${(band?displayValues(p):[displayValues(p)[1]]).map(v=>`<td>${number(v)}</td>`).join("")}<td><a href="${url(p.date)}">Distributions</a></td></tr>`).join("")}</tbody></table>`;
+    `<table><thead><tr><th>Date</th>${band?"<th>P5</th>":""}<th>${idx?"Index":"Median"}</th>${band?"<th>P95</th>":""}</tr></thead><tbody>${pts.map(p=>`<tr><td>${dateLabel(p.date,true)}</td>${(band?displayValues(p):[displayValues(p)[1]]).map(v=>`<td>${number(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   chart?.draw();
 }
 
@@ -3696,20 +2790,20 @@ function updateForecast() {
   request?.abort(); clearTimeout(debounce);
   const token = ++requestToken;
   if (!data.profile.age || !data.profile.height || !data.profile.referenceDate) {
-    reportStatus("Enter the reference date, age, and height under “Profile & plans”."); return;
+    reportStatus("Enter the reference date, age, and height under “My plan”."); return;
   }
   if (data.scenario.weightMode === "target" && !data.scenario.targetWeight) {
     reportStatus("Enter a future weight to recalculate the scenario."); return;
   }
   reportStatus("Calculating the scenario…");
   debounce = setTimeout(async () => {
-    if (page !== "forecast" || token !== requestToken) return;
+    if (!isForecast7() || token !== requestToken) return;
     request = new AbortController();
     try {
-      const current = await calculate(data, request.signal);
-      if (token !== requestToken || page !== "forecast") return;
+      const current = await calculate(viewPlan7(), request.signal);
+      if (token !== requestToken || !isForecast7()) return;
       await addIndices(current,data);
-      if (token !== requestToken || page !== "forecast") return;
+      if (token !== requestToken || !isForecast7()) return;
       result = current;
       showForecast();
       const parts = [`Start: ${dateLabel(current.origin,true)}. Using ${current.modelVisits} entries with measurements and ${current.observations} measurements.`];
@@ -3723,21 +2817,21 @@ function updateForecast() {
       if (data.scenario.progesterone) {
         const d=current.points.at(-1).hrtMonths-current.progesteroneStart;
         parts.push(`Progesterone · starts after ${fmt(current.progesteroneStart,2)} months of HRT. `+
-          (d<=0?"No added effect within this horizon.":`Scenario adjustment to volume per breast at the end of the forecast +${fmt(current.progesteroneVolumePct,2)}%. `+
+          (d<=0?"No added effect within this horizon.":`Scenario adjustment to volume per breast at the end of the plan +${fmt(current.progesteroneVolumePct,2)}%. `+
           (current.points[0].hrtMonths>current.progesteroneStart?"Elapsed time is already accounted for.":"")));
       }
       if(data.scenario.familyShift)parts.push(pick("Включён экспериментальный семейный сценарий.","Experimental family scenario enabled."));
       if (current.ess < 100) parts.push("Few trajectories fit the data. Check your measurements and their estimated errors.");
       if (data.scenario.spatial) parts.push("The spatial scenario is experimental.");
-      reportStatus(parts.join(" "));
+      reportStatus(page==="research"?parts.join(" "):current.minimumMass<.9?pick("Ограниченная применимость модели.","Limited model support."):"");
       if(data.scenario.weightMode!=="stable"){
         const sc=data.scenario;
         const heldPlan=sc.weightMode==="schedule"?{weightSchedule:sc.weightSchedule.map(t=>({...t,weight:current.points[0].values.weight_kg[1]}))}:{weightMode:"stable"};
         try{
-          const control=await calculate({...data,scenario:{...sc,...heldPlan}},request.signal);
-          if(token!==requestToken||page!=="forecast")return;
+          const control=await calculate({...data,scenario:{...sc,...heldPlan,horizon:viewMonths7}},request.signal);
+          if(token!==requestToken||!isForecast7())return;
           await addIndices(control,data);
-          if(token!==requestToken||page!=="forecast")return;
+          if(token!==requestToken||!isForecast7())return;
           current.held=control;showForecast();
         }catch(e){if(token===requestToken&&e.name!=="AbortError")reportStatus(parts.join(" ")+" A comparison at starting weight is unavailable.");}
       }
@@ -3759,54 +2853,13 @@ async function commit(candidate, form, success) {
     try {save(candidate);} catch {
       throw new Error(englishRelease?"Could not save your changes. Check browser storage and try again.":"Изменения не сохранены. Проверь доступ к хранилищу браузера и попробуй снова.");
     }
+    if(candidate.scenario.horizon!==data.scenario.horizon)viewMonths7=null;
     result=null; data = candidate; if (dialog.open) dialog.close(); route(); notice(success);
   } catch (error) {
     status.hidden = false; status.textContent = error.message;
   } finally { button.disabled = false; }
 }
-function renderJournal() {
-  const selected = journalMetrics[0];
-  const unit = meta[selected]?.unit;
-  main.innerHTML = hero("Measurements", "Use one entry per date. Add any extra measurements you need.",
-    '<button id="add-journal" class="button primary">＋ New entry</button>') +
-    `<div class="stack">
-    <section class="card chart-card"><header class="chart-head"><div><h2>Measurement history</h2><p>Plot up to five metrics that share the same units.</p></div></header>
-      <div class="tabs">${tabs.map(k =>
-        `<button data-history="${k}" aria-pressed="${journalMetrics.includes(k)}">${acc(meta[k].label)}</button>`).join("")}</div>
-      <div class="metric-picker">${journalMetrics.map(k => `<button data-remove="${k}" aria-label="Remove ${acc(meta[k].label)}">${acc(meta[k].label)} ×</button>`).join("")}</div>
-      <label class="field metric-select"><span>Add metric to chart</span><select id="history-select"><option value="">Choose</option>${metricOptions((k, info) => info.sigma || ["weight_kg","height_cm","wh_ratio"].includes(k))}</select></label>
-      ${chartHTML}
-      <p class="status-line" id="history-status" role="status">${acc(unit ? "Axis units: " + unit : "Unitless metrics")}</p>
-    </section>
-    <section class="card"><header class="chart-head"><div><h2>Saved entries</h2><p>${data.visits.length} entries${data.example ? " · demo journal" : ""}</p></div></header>
-      ${data.visits.length ? `<div class="table-wrap"><table aria-label="Saved entries"><thead><tr><th>Date</th><th>Weight, kg</th>
-        ${journalMetrics.filter(k=>k !== "weight_kg").map(k => `<th>${acc(meta[k].label)}</th>`).join("")}<th>All measurements</th><th></th></tr></thead>
-        <tbody>${[...data.visits].reverse().map(v => `<tr><td>${dateLabel(v.date,true)}</td><td>${fmt(v.weight,2)}</td>
-          ${journalMetrics.filter(k=>k !== "weight_kg").map(k => `<td>${fmt(actual(k).find(p=>p.date===v.date)?.mid,2)}</td>`).join("")}
-          <td>${Object.keys(v.obs).length}</td><td><button class="button" data-edit="${acc(v.date)}">Open</button></td></tr>`).join("")}</tbody></table></div>`
-          : '<p class="empty">Add measurements for your first entry.</p>'}
-    </section></div>`;
-  const canvas = main.querySelector("canvas");
-  canvas.setAttribute("aria-label","Chart of recorded measurements. The full table is below.");
-  chart?.destroy();
-  chart = attachChart(canvas, main.querySelector(".chart-tip"), () => ({
-    series:journalMetrics.map(k=>({label:meta[k].label, observed:true, points:actual(k)})),
-    unit:unit ?? "", interval:false, placeholder:"No entries for the selected metrics yet."
-  }));
-  function toggle(key) {
-    if (!key) return;
-    if (journalMetrics.includes(key)) {
-      if (journalMetrics.length > 1) journalMetrics = journalMetrics.filter(k=>k!==key);
-    } else if (unit !== meta[key].unit) journalMetrics = [key];
-    else if (journalMetrics.length < 5) journalMetrics.push(key);
-    else { notice("Five metrics are selected. Remove one to add another."); return; }
-    renderJournal();
-  }
-  main.querySelectorAll("[data-history], [data-remove]").forEach(b=>b.onclick=()=>toggle(b.dataset.history ?? b.dataset.remove));
-  main.querySelector("#history-select").onchange = e=>toggle(e.target.value);
-  main.querySelector("#add-journal").onclick = () => data.example ? confirmOwn(true) : editVisit();
-  main.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editVisit(data.visits.find(v=>v.date===b.dataset.edit)));
-}
+function renderJournal() { journal7(); }
 function modal(title, content) {
   if (dialog.open) dialog.close();
   dialog.innerHTML = `<div class="dialog-head"><h2 id="modal-title">${title}</h2><button class="button subtle close-dialog" type="button" aria-label="Close">✕</button></div>${content}`;
@@ -3818,14 +2871,14 @@ function confirmOwn(journal = false) {
   modal("Create your own journal", '<p>You are viewing an example. Start with an empty journal to record your own dates and measurements.</p><div class="actions"><button id="reset-demo" class="button primary">Create my journal</button></div>');
   dialog.querySelector("#reset-demo").onclick = () => {
     data = blank(); metric = "waist"; activeScenario = ""; persist(); dialog.close();
-    if (journal) { renderJournal(); editVisit(); }
+    if (journal) { route(); editVisit(); }
     else if (page === "profile") { renderProfilePage(); main.querySelector("#plan-form input")?.focus(); }
-    else location.hash = "profile";
+    else if(page==="home")route();else location.hash = "home";
   };
 }
-function editVisit(old) {
+function editVisit(old, initialDate) {
   if (data.example && !old) { confirmOwn(true); return; }
-  const starter = old ?? {date:today(), obs:{}, sigma:{}};
+  const starter = old ?? {date:initialDate||today(), obs:{}, sigma:{}};
   const common = ["waist", "hip", "bust", "underbust", "shoulder_girth"];
   const viewOnly = Boolean(data.example);
   const extraState = {
@@ -3835,9 +2888,10 @@ function editVisit(old) {
   };
   const enabled = new Set([...(old ? starter.fields ?? [] : data.visitFields),
     ...Object.keys(starter.obs), ...Object.keys(extraState).filter(key=>starter[key] != null)]
-    .filter(key=>!common.includes(key)));
+    .filter(key=>!common.includes(key)&&!(key==="trainingMonths"&&data.profile.neverTrained&&starter[key]==null)));
   function extraField(key) {
     const row = extraState[key];
+    if(key==="trainingMonths"&&data.profile.neverTrained)return `<div class="extra-field" data-field-key="trainingMonths">${field(key,row[0],starter[key],row[1]+" disabled",pick("Стаж не учитывается. На главной выбрано «Не тренировалась».","Ignored while “I’ve never trained” is selected on Home."))}</div>`;
     return `<div class="extra-field" data-field-key="${key}">
       ${row ? field(key,row[0],starter[key],row[1]) : observationField(key)}
       ${viewOnly ? "" : `<button class="button subtle remove-field" type="button" aria-label="Remove field ${acc(row?.[0] ?? meta[key].label)}">×</button>`}</div>`;
@@ -3872,6 +2926,7 @@ function editVisit(old) {
            ${old ? '<button class="button danger" id="delete-visit" type="button">Delete entry</button>' : ""}`}</div>
     </form>`);
   const form = dialog.querySelector("form");
+  prepareVisit7(form,old,viewOnly);
   if (viewOnly) {
     form.querySelectorAll("input").forEach(i=>i.readOnly=true);
     form.querySelector("#own-from-visit").onclick = () => confirmOwn(page === "journal");
@@ -3883,7 +2938,7 @@ function editVisit(old) {
   function refreshPicker() {
     picker.innerHTML = '<option value="">Choose an additional field</option>' +
       '<optgroup label="Height and accumulated time">' +
-      Object.entries(extraState).filter(([key])=>!enabled.has(key)).map(([key,[label]])=>
+      Object.entries(extraState).filter(([key])=>!enabled.has(key)&&!(key==="trainingMonths"&&data.profile.neverTrained)).map(([key,[label]])=>
         `<option value="${key}">${acc(label)}</option>`).join("") + '</optgroup>' +
       metricOptions((key,info)=>info.sigma && !common.includes(key) && !enabled.has(key));
     picker.value = "";
@@ -3894,7 +2949,7 @@ function editVisit(old) {
     if (!key || enabled.has(key)) return;
     enabled.add(key);
     extraContainer.insertAdjacentHTML("beforeend",extraField(key));
-    extraContainer.lastElementChild.querySelector("input").focus();
+    wireRepeats7(extraContainer.lastElementChild);extraContainer.lastElementChild.querySelector("input:not([type=hidden])").focus();
     refreshPicker();
     refreshPreview();
   };
@@ -3922,6 +2977,7 @@ function editVisit(old) {
   }
   function draft() {
     const visit = {date:form.elements.date.value, weight:numberInput(form,"weight"), obs:{}, sigma:{}, fields:[...enabled]};
+    if(form.dataset.weightSource)visit.weightSource=form.dataset.weightSource;
     for (const key of ["height","hrtMonths","trainingMonths"]) {
       const n = numberInput(form,key);
       if (n !== undefined) visit[key] = n;
@@ -3929,7 +2985,7 @@ function editVisit(old) {
     for (const key of Object.keys(meta).filter(k=>meta[k].sigma)) {
       const entry=form.elements.namedItem("obs:"+key);
       let n;
-      if(entry?.type==="text"){
+      if(entry?.type==="text"||entry?.dataset.wired){
         if(!entry.value.trim())continue;
         const raw=entry.value.trim().split(/[\s;]+/);
         const series=raw.map(x=>Number(x.replace(",",".")));
@@ -3959,7 +3015,7 @@ function editVisit(old) {
     pending?.abort();
     const id = ++revision;
     if (!data.profile.age || !data.profile.height || !data.profile.referenceDate) {
-      preview.textContent = "Complete your profile under “Profile & plans” to generate a journal-based forecast."; return;
+      preview.textContent = "Complete your profile under “My plan” to generate a journal-based forecast."; return;
     }
     if (!form.checkValidity()) { preview.textContent = "Enter a date and weight to see the forecast preview."; return; }
     preview.textContent = "Calculating the forecast preview…";
@@ -3967,7 +3023,7 @@ function editVisit(old) {
       if (!form.isConnected || !dialog.open) return;
       pending = new AbortController();
       try {
-        const candidate = draft();
+        const candidate = earlier7(draft(),true);
         const value = await calculate(candidate, pending.signal);
         if(FORECAST_INDICES[metric]) await addIndices(value,candidate);
         const unit = fmtUnits(metric);
@@ -3985,7 +3041,7 @@ function editVisit(old) {
   form.onsubmit = async e => {
     e.preventDefault();
     clearTimeout(timer); pending?.abort(); revision++;
-    try { await commit(draft(), form, "Entry saved"); }
+    try { const proposed=earlier7(draft()); await commit(proposed, form, "Entry saved"); }
     catch (error) { preview.textContent = error.message; }
   };
   form.querySelector("#delete-visit")?.addEventListener("click", () => {
@@ -4040,7 +3096,9 @@ function backup() {
     data = demo(); metric="waist"; activeScenario=""; persist(); dialog.close(); route(); notice("Demo journal opened");
   };
 }
+/* shared7 */
 try {
+  navigation7();
   meta = await offlineFetch("/api/meta").then(r=>r.json());
   meta.shoulder_girth.tip="Wrap the tape around both shoulders at their widest point with your arms relaxed. This differs from a chest measurement.";
   meta.shoulder_width.tip="Measure in a straight line between the outer edges of your deltoids. Use biacromial breadth for bony landmarks.";

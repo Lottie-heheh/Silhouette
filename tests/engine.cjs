@@ -167,19 +167,52 @@ async function suite(run,log){
   const raw=embedded("offline-app");
   const source=en?raw.slice(raw.indexOf('} else {\n',raw.indexOf('Не удалось открыть модель. Обнови страницу'))):raw;
   const piece=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert.ok(i>=0&&j>i,a);return source.slice(i,j)};
-  const check=piece("const scoreDot","async function renderScore")+piece('const time = date','function attachChart')+piece('const blank =','const guide =')+piece('const tabs =','const statusElement')+piece('function hero(', 'function route()')+piece("function renderProfile()", "function demoBanner()")+piece('const FORECAST_INDICES','function renderForecast(){')+piece('function keysForForecast','async function loadScoreReference');
+  const check=piece("const INDEX_METHODS","async function renderScore")+piece('const time = date','function plotBase7')+piece('const blank =','const guide =')+piece('const tabs =','const statusElement')+piece('function hero(', 'function route()')+piece("function renderProfile()", "function demoBanner()")+piece('const FORECAST_INDICES','function renderForecast(){')+piece('function keysForForecast','async function loadScoreReference');
   const ref=JSON.parse(embedded("offline-score-reference"));
   const meta=JSON.parse(embedded(en?"offline-meta-en":"offline-meta"));
-  const api=Function("reference","meta",check+'\nconst loadScoreReference=async()=>reference;const data=demo(),metric="mean4";for(const [k,label] of Object.entries(FORECAST_INDICES))meta[k]={label,group:"Индексы"};return {addIndices,makeIndexSet,demo,INDEX_KEYS,INDEX_METHODS,FORECAST_INDICES,forecastGroups,renderProfile,validate,keysForForecast,scoreDensityPlot,scoreCopy,interpolateScore};')(ref,meta);
+  const api=Function("reference","meta","englishRelease",check+'\nconst loadScoreReference=async()=>reference;const data=demo(),metric="visual";for(const [k,label] of Object.entries(FORECAST_INDICES))meta[k]={label,group:"Индексы"};return {addIndices,makeIndexSet,demo,INDEX_KEYS,INDEX_METHODS,FORECAST_INDICES,forecastGroups,renderProfile,validate,keysForForecast,scoreDensityPlot,scoreCopy,interpolateScore};')(ref,meta,en);
   const fields=[...api.renderProfile().matchAll(/name="(.*?)"/g)].map(m=>m[1]);
-  for(const name of ["referenceDate","age","height","referenceWeight","forecastOrigin","hrtDate","continueHrt","progesterone","progesteroneStartMonth","progesteronePct","weightMode","targetWeight","trainingDate","trainingFocus","pastTrainingRate","futureFocus","trainingRate"]) assert.equal(fields.filter(n=>n===name).length,1,name);
+  for(const name of ["referenceDate","age","height","referenceWeight","forecastOrigin","hrtDate","continueHrt","progesterone","progesteroneStartMonth","progesteronePct","weightMode","targetWeight","neverTrained","trainingDate","trainingFocus","pastTrainingRate","futureFocus","trainingRate"]) assert.equal(fields.filter(n=>n===name).length,1,name);
   const groups=api.forecastGroups(); console.log(Object.keys(groups))
   assert.ok(groups[en?"Overview":"Основные"].includes("shoulder_girth")&&groups[en?"Overview":"Основные"].includes("shoulder_width"));
-  assert.equal(groups[en?"Indices":"Индексы"].length,6);
+  assert.equal(groups[en?"Indices":"Индексы"].length,1);
   assert.equal(new Set(Object.values(groups).flat()).size,Object.keys(meta).filter(k=>meta[k].group!==(en?"Spatial model":"Пространственная модель")).length);
   const keys=api.keysForForecast().filter(k=>!api.FORECAST_INDICES[k]);
   const data=api.validate(JSON.parse(JSON.stringify(api.demo())),meta);
   assert.equal(data.visits.length,4);
+  if(!en){
+    const past=structuredClone(data);
+    past.profile.trainingDate=past.profile.referenceDate;
+    past.visits.at(-1).trainingMonths=4;
+    const history=async (profile,trainingRate,visits=past.visits)=>run({
+      profile,visits,keys:["hip","waist"],scenario:{...past.scenario,trainingRate,horizon:6}
+    },45);
+    const off={...past.profile,neverTrained:true};
+    const zero=await history(off,0);
+    assert.ok(zero.points.every(p=>p.trainingMonths===0));
+    const future=await history(off,.5);
+    assert.equal(future.trainingMonths,0);
+    assert.ok(Math.abs(future.points.at(-1).trainingMonths-3)<.03);
+    assert.equal((await history(past.profile,0)).trainingMonths,4);
+    assert.equal((await history({...off,trainingDate:"2024-01-01"},0,[])).trainingMonths,0);
+    const futureOnly=await history({...off,trainingDate:"2027-07-01"},.5);
+    assert.equal(futureOnly.points.at(-1).trainingMonths,future.points.at(-1).trainingMonths);
+    console.log("PASS no prior training, explicit months, date, empty history, future training and restoration");
+    const base=data.visits.at(-1).weight;
+    const sc={...data.scenario,weightMode:"target",targetWeight:base-6,planMonths:12,trainingRate:.55,progesterone:true,progesteroneStartMonth:9};
+    for (const horizon of [3,12,24]){
+      const f=await run({...data,scenario:{...sc,horizon},keys},45);
+      const end=f.points.at(-1);
+      assert.ok(Math.abs(end.values.weight_kg[1]-(base-6*Math.min(1,horizon/12)))<1e-6);
+      if(horizon===24){const after=f.points.filter(p=>Date.parse(p.date)-Date.parse(f.origin)>=365*86400000); assert.ok(after.length>=7&&after.every(p=>Math.abs(p.values.weight_kg[1]-(base-6))<1e-6));}
+      const quick=await run({...data,scenario:{...sc,horizon,endpointsOnly:true},keys},45);
+      assert.deepEqual(quick.points.at(-1).values,end.values);
+      const a=api.makeIndexSet(ref,f,data,true).visual.points.at(-1).mid;
+      const b=api.makeIndexSet(ref,quick,data,true).visual.points.at(-1).mid;
+      assert.ok(Math.abs(a-b)<1e-8);
+    }
+    console.log("PASS independent plan duration and endpoint scores");
+  }
   for(const mode of [0,1,2,3]){
     if(mode===1){data.profile.forecastOrigin=data.visits[1].date;data.scenario.weightMode="target";data.scenario.targetWeight=82;data.scenario.trainingRate=.7;}
     if(mode===2){data.profile.forecastOrigin="";data.scenario.futureFocus="lower";data.scenario.weightMode="stable";Object.assign(data.visits[3].obs,{shoulder_girth:109,hip_breadth:35,chest_breadth:31,sitting_height:90});}
@@ -188,17 +221,17 @@ async function suite(run,log){
     await api.addIndices(f,data);
     for(const k of Object.keys(api.FORECAST_INDICES)) assert.ok(f.points.every(p=>Number.isFinite(p.values[k][1])),k);
     const fromScore=await run({...data,keys:[...new Set([...api.INDEX_KEYS,...Object.values(ref).flatMap(r=>r.keys)])]},45);
-    for(const adj of [false,true]){
-      const set=api.makeIndexSet(ref,fromScore,data,adj);
+    {
+      const set=api.makeIndexSet(ref,fromScore,data);
       for(const k of Object.keys(api.INDEX_METHODS)){
         assert.equal(set[k].points.length,f.points.length,k);
         const fit=set[k].fit();
         fit.distributions.forEach((g,i)=>assert.ok(Math.abs(g.rows.reduce((s,r)=>s+r.score*r.weight,0)-(2*i-1))<1e-8));
         const svg=api.scoreDensityPlot(fit,set[k].points[0].mid,set[k].points,api.scoreCopy[en?"en":"ru"]);
         assert.ok(!/NaN|Infinity|undefined/.test(svg));
-        if(adj)set[k].points.forEach((p,i)=>assert.ok(Math.abs(f.points[i].values[k][1]-p.mid)<1e-9,k));
+        set[k].points.forEach((p,i)=>assert.ok(Math.abs(f.points[i].values[k][1]-p.mid)<1e-9,k));
       }
-      set.mean4.points.forEach(({mid},i)=>assert.ok(Math.abs(mid-["silhouette","extended","nonlinear","morph"].reduce((s,k)=>s+set[k].points[i].mid/4,0))<1e-10));
+      set.visual.points.forEach(({mid,parts})=>assert.ok(Math.abs(mid-parts.reduce((a,b)=>a+b,0))<1e-10));
     }
     console.log("OK",en?"en":"ru",mode, f.points.length);
   }

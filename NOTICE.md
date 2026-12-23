@@ -18,3 +18,9 @@ The research database, raw visit tables and personal journals are excluded. The 
 Автор проекта определяет цели и принимает решения о выпуске. ИИ-соавтор — **ChatGPT (OpenAI)**. Обозначение модели, указанное автором проекта, — **6.3 Astra**. Вклад включал разработку и проверку формул, программирование интерфейса, тесты и подготовку документации. Приложение не обращается к ChatGPT во время работы.
 
 The project author sets the research goals and makes release decisions. AI co-author **ChatGPT (OpenAI)** is credited by the project author as **6.3 Astra** for modelling, implementation, testing and documentation. There is no runtime dependency on ChatGPT.
+
+## Иллюстрация и ориентиры · Measurement aids
+
+Рисунок `src/measure.png` создан с помощью генеративной модели для этого проекта. Линии на рисунке схематичны. Подсказки о середине плеча и уровне талии NHANES основаны на руководстве CDC, разделы 3.4.6–3.4.8.
+
+The base illustration was AI-generated for Silhouette. The overlay marks approximate levels. Upper arm and waist landmarks follow the [CDC NHANES Anthropometry Procedures Manual, 2021, sections 3.4.6–3.4.8](https://wwwn.cdc.gov/nchs/data/nhanes/public/2021/manuals/2021-Anthropometry-Procedures-Manual-508.pdf).

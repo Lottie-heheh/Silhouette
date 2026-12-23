@@ -28,7 +28,7 @@ function make(en){
  const meta=JSON.parse(get(en?'offline-meta-en':'offline-meta'));
  const start='const key = "silhouette-anthropometry-v1";';
  const pos=en?script.lastIndexOf(start):script.indexOf(start);
- const code=script.slice(pos,script.indexOf('const guide =',pos))+'\n'+script.slice(script.indexOf('function backup()',pos),script.indexOf('\ntry {\n  meta =',pos));
+ const code=script.slice(pos,script.indexOf('const guide =',pos))+'\n'+script.slice(script.indexOf('function backup()',pos),script.indexOf('// Shared UI.',pos));
  const state={stored:null,quota:false,yes:true,full:true,click:false};
  const controls={'#import-status':{}};const dialog={querySelector:id=>controls[id]??={},close(){}};
  const localStorage={getItem:()=>state.stored,setItem:(k,v)=>{if(state.quota)throw Error('quota');state.stored=v}};
@@ -48,6 +48,8 @@ function make(en){
  for(const [a,b] of [[ru,en],[en,ru]]){
   const d=a.api.demo();delete d.example;d.profile.forecastOrigin=d.visits[2].date;
   const keys=d.visitFields=Object.keys(a.meta).filter(k=>a.meta[k].sigma);assert.equal(keys.length,44);
+  d.profile.neverTrained=true;d.profile.trainingDate=d.profile.referenceDate;
+  d.visits[0].trainingMonths=2;
   d.scenario.familyShift=.5;
   d.visits[2].repeats={waist:[81,81.1,81.2],hip:[99.1,99.1]};
   const badRepeat=structuredClone(d);
@@ -67,6 +69,9 @@ function make(en){
   a.api.set(d);const blob=a.download();assert.deepEqual(JSON.parse(await blob.text()),d);
   assert.equal(await b.upload(blob),'');assert.deepEqual(b.api.read(),a.api.validate(d,a.meta));
   assert.deepEqual(b.api.get(),b.api.read());assert.deepEqual(JSON.parse(await b.download().text()),b.api.read());
+  assert.equal(b.api.read().profile.neverTrained,true);
+  assert.equal(b.api.read().visits[0].trainingMonths,2);
+  assert.equal(b.api.read().profile.trainingDate,d.profile.referenceDate);
   const prev=b.state.stored;
   const broken=structuredClone(d);broken.profile.height=500;
   for(const file of [new Blob(['{']),new Blob(['{}']),new Blob([JSON.stringify(broken)]),new Blob([' '.repeat(8*1024*1024+1)])]){

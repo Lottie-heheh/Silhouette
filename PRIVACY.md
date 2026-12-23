@@ -2,7 +2,7 @@
 
 ## Что остаётся на устройстве
 
-Анкеты, профиль, настройки плана и сохранённые сценарии хранятся в localStorage текущего браузера под ключом silhouette-anthropometry-v1. Выбор языка хранится отдельно под ключом silhouette-release-welcome-v1. Браузер передаёт расчёт локальному Web Worker. Функция offlineFetch обрабатывает пути /api/forecast и /api/meta в памяти. Серверные обработчики для них отсутствуют.
+Замеры, профиль, настройки плана и сохранённые сценарии хранятся в localStorage текущего браузера под ключом silhouette-anthropometry-v1. Выбор языка хранится отдельно под ключом silhouette-release-welcome-v1. Браузер передаёт расчёт локальному Web Worker. Функция offlineFetch обрабатывает пути /api/forecast и /api/meta в памяти. Серверные обработчики для них отсутствуют.
 
 При открытии веб-версии хостинг обрабатывает запрос страницы и может записывать IP-адрес, время и сведения о браузере. Закрытая площадка может требовать авторизации. Переход по ссылке на исследование открывает внешний сайт. Приложение не передаёт анкету вместе с запросом. Загруженная страница рассчитывает прогноз без сети. Для повторного открытия без интернета сохрани автономный HTML.
 
@@ -26,3 +26,9 @@ A JSON export contains saved profile data, dates, measurements, error estimates,
 В репозиторий и релиз входят код, демонстрационные записи, параметры и сводные результаты проверок. Файл silhouette-journal.json остаётся у тебя. В обращении об ошибке используй демонстрационные данные и укажи версию приложения, браузер и шаги воспроизведения. Перед отправкой снимка экрана проверь даты, адрес страницы и поля с мерками.
 
 The public distribution includes code, sample data, parameters and aggregate checks. Keep silhouette-journal.json private. Use the demo to reproduce issues and review screenshots for dates, addresses and personal measurements before sharing.
+
+## Обучение и подстановки · Tours and suggestions
+
+Ключи `silhouette-help-7-…` хранят отметку показа подсказки для каждого раздела. Эти отметки не попадают в резервную копию. В журнале поле `weightSource` отмечает вес по предыдущей дате (`previous`), по следующей (`next`) или между датами (`between`). Поле сохраняется в JSON. При ручном вводе веса отметка снимается. Ранее подставленные числа не участвуют в новых подстановках.
+
+Local storage also records whether the tour prompt has appeared in a section. These flags stay out of JSON backups. The optional `weightSource` field in JSON identifies suggested weights. Manual input clears it.

@@ -64,6 +64,7 @@ src/engine/tissues.py
 src/engine/trajectory.py
 src/guide-en.html
 src/guide-ru.html
+src/measure.png
 src/offline-docs.json
 src/offline-errors-en.json
 src/offline-meta-en.json
@@ -72,9 +73,13 @@ src/offline-score-reference.json
 src/offline-sources-en.json
 src/offline-sources.json
 src/page.html
+src/score7.mjs
+src/shared7.mjs
+src/ui.css
 src/vendor/runtime.json
 src/vendor/worker.js
 tests/engine.cjs
+tests/interface7.cjs
 tests/journal.cjs
 tests/language.cjs
 tests/personalization.py
@@ -90,3 +95,6 @@ validation-6.2-en.md
 validation-6.2-ru.md
 validation-6.3-en.md
 validation-6.3-ru.md
+tests/score7.cjs
+validation-7.0-ru.md
+validation-7.0-en.md

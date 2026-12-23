@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@HASH@@' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="x-dns-prefetch-control" content="off">
-  <meta name="description" content="Силуэт 6.3 · Silhouette. Explore measurements and body composition scenarios. Calculations run locally in your browser.">
+  <meta name="description" content="Силуэт 7.0 · Silhouette. Explore measurements and body composition scenarios. Calculations run locally in your browser.">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Силуэт — личная антропометрия</title>
@@ -13,9 +13,9 @@
   <style>
 :root {
   color-scheme: dark;
-  --bg: #101015; --rail: #15151c; --card: #1a1922; --deeper: #15141c;
-  --line: #302d3b; --text: #f3eff8; --dim: #b7adbf; --muted: #9c92a8;
-  --lilac: #cfb1ff; --pink: #f3a8cd; --mint: #a7e4c4; --bad: #ffaec0;
+  --bg: #161719; --rail: #191a1d; --card: #202225; --deeper: #191a1c;
+  --line: #383b3f; --text: #f3efec; --dim: #bec1c6; --muted: #a7abb2;
+  --lilac: #e6afb5; --pink: #9ec9e5; --mint: #9ed0bc; --bad: #ffaec0;
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
@@ -35,7 +35,7 @@ button, summary, select { cursor: pointer; }
 nav { display:grid; gap:5px; }
 nav a { display:flex; gap:12px; align-items:center; min-height:43px; padding:8px 12px; text-decoration:none; color:var(--dim); border-radius:9px; font-size:14px; }
 nav a span { color:var(--lilac); width:18px; font-size:17px; }
-nav a:hover, nav a[aria-current] { background:#272236; color:var(--text); }
+nav a:hover, nav a[aria-current] { background:#352c30; color:var(--text); }
 nav a[aria-current] { box-shadow:inset 2px 0 var(--lilac); }
 .rail-foot { margin-top:auto; padding:16px 8px 0; display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
 .status-dot { width:7px; height:7px; background:var(--mint); border-radius:100%; display:inline-block; flex:none; }
@@ -176,7 +176,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
 .personal .fields{align-items:start;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
 .personal .form h3{font-size:13px;color:var(--lilac);margin:7px 0 0}
 .personal .check{align-items:center}
-.plan-save{position:sticky;bottom:8px;z-index:2;border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:#1a1922f7;gap:20px;box-shadow:0 6px 22px #0004}
+.plan-save{position:sticky;bottom:8px;z-index:2;border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:#202225f7;gap:20px;box-shadow:0 6px 22px #0004}
 #shelves{display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid var(--line);padding-bottom:10px}
 #shelves button{border:0;background:transparent;color:var(--dim);font-size:14px;padding:7px 11px;border-radius:8px;font-weight:550}
 #shelves button[aria-pressed=true]{color:#241834;background:var(--lilac)}
@@ -274,13 +274,14 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
 #progesterone-options [data-restore]{font-size:.8rem;padding:.45rem .8rem}
 #guide-model summary{font-size:1.15rem;font-weight:650}
 #guide-model .steps strong{color:var(--text)}
+@@ui.css@@
 </style>
 </head>
-<body><div id="release-app-shell">
+<body><template id="figure7"><img alt="" src="data:image/png;base64,@@measure.png@@"></template><div id="release-app-shell">
   <a class="skip" href="#main">К содержанию</a>
   <div class="shell">
     <aside class="rail">
-      <a class="brand" href="#forecast"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Силуэт</strong><small>Anthropometry 6.3</small></span></a>
+      <a class="brand" href="#home"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Силуэт</strong><small>7.0</small></span></a>
       <nav aria-label="Разделы сайта">
         <a href="#journal" data-page="journal"><span aria-hidden="true">▤</span> Анкеты</a>
         <a href="#profile" data-page="profile"><span aria-hidden="true">◎</span> Личные данные и планы</a>
@@ -290,9 +291,9 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
       <div class="rail-foot"><span class="status-dot"></span><span>Локальный режим</span></div>
     </aside>
     <div class="main-shell">
-      <div class="topbar"><span id="breadcrumb">Личное пространство / Прогноз</span><div class="top-actions"><a href="#guide">Руководство</a><a href="#sources">Источники</a><button type="button" class="button subtle" id="release-language-button" aria-label="Язык · RU / EN" title="Язык">RU / EN</button><button class="button subtle" id="backup-button" type="button">Данные и копии</button></div></div>
+      <div class="topbar"><span id="breadcrumb">Личное пространство / Прогноз</span><div class="top-actions"><a href="#guide">Как пользоваться</a><a href="#sources">О модели</a><button type="button" class="button subtle" id="release-language-button" aria-label="Язык · RU / EN" title="Язык">RU / EN</button><button class="button subtle" id="backup-button" type="button">Данные и копии</button></div></div>
       <main id="main" tabindex="-1"></main>
-      <footer>Силуэт <span>·</span> Версия 6.3 <span>·</span> 21 декабря 2026<br>ИИ-соавтор — ChatGPT (OpenAI) · 6.3 Astra</footer>
+      <footer>Силуэт <span>·</span> 7.0 <span>·</span> 23 декабря 2026<br>ИИ-соавтор — ChatGPT (OpenAI) · 6.3 Astra</footer>
     </div>
   </div>
   <dialog id="dialog"></dialog>
@@ -301,7 +302,7 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
   <a class="skip" href="#main">Skip to content</a>
   <div class="shell">
     <aside class="rail">
-      <a class="brand" href="#forecast"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Silhouette</strong><small>Anthropometry 6.3</small></span></a>
+      <a class="brand" href="#home"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0OCIgaGVpZ2h0PSI0OCIgdmlld0JveD0iMCAwIDQ4IDQ4IiBmaWxsPSJub25lIj4KPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMyNTIwMzkiLz4KPHBhdGggZD0iTTEyIDMyYzUtMSA2LTE2IDEyLTE2IDUgMCA0IDE0IDEyIDE0IiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTEyIDM3YzUtMSA2LTE1IDEyLTE1IDUgMCA0IDEzIDEyIDEzIiBzdHJva2U9IiNDOUE2RkYiIHN0cm9rZS1vcGFjaXR5PSIuNDIiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPGNpcmNsZSBjeD0iMzQiIGN5PSIxNCIgcj0iMyIgZmlsbD0iI0VCQjJEMyIvPgo8L3N2Zz4K" alt="" width="44" height="44"><span><strong>Silhouette</strong><small>7.0</small></span></a>
       <nav aria-label="Main navigation">
         <a href="#journal" data-page="journal"><span aria-hidden="true">▤</span> Measurements</a>
         <a href="#profile" data-page="profile"><span aria-hidden="true">◎</span> Profile & plans</a>
@@ -311,9 +312,9 @@ legend { padding: 0 6px; color: var(--text); font-weight: 620; }
       <div class="rail-foot"><span class="status-dot"></span><span>Offline mode</span></div>
     </aside>
     <div class="main-shell">
-      <div class="topbar"><span id="breadcrumb">Personal workspace / Forecasts</span><div class="top-actions"><a href="#guide">Guide</a><a href="#sources">Sources</a><button type="button" class="button subtle" id="release-language-button" aria-label="Language · RU / EN" title="Language">RU / EN</button><button class="button subtle" id="backup-button" type="button">Data & backups</button></div></div>
+      <div class="topbar"><span id="breadcrumb">Personal workspace / Forecasts</span><div class="top-actions"><a href="#guide">Guide</a><a href="#sources">About</a><button type="button" class="button subtle" id="release-language-button" aria-label="Language · RU / EN" title="Language">RU / EN</button><button class="button subtle" id="backup-button" type="button">Data & backups</button></div></div>
       <main id="main" tabindex="-1"></main>
-      <footer>Silhouette <span>·</span> Version 6.3 <span>·</span> 21 December 2026<br>AI co-author — ChatGPT (OpenAI) · 6.3 Astra</footer>
+      <footer>Silhouette <span>·</span> 7.0 <span>·</span> 23 December 2026<br>AI co-author — ChatGPT (OpenAI) · 6.3 Astra</footer>
     </div>
   </div>
   <dialog id="dialog"></dialog>

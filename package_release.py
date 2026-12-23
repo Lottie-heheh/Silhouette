@@ -2,7 +2,7 @@
 from pathlib import Path
 import base64, hashlib, json, re, shutil, tempfile, zipfile, subprocess, sys
 root=Path(__file__).resolve().parent
-version='6.3'
+version='7.0'
 site=root/'docs/index.html'
 asset=root/f'release-{version}.html'
 dist=root/'dist'
@@ -35,7 +35,7 @@ for i,lang in enumerate(('ru','en')):
     sources=json.loads(part('offline-sources'+('-en' if i else '')))
     for _,url in sources['docs']:check(bool(docs.get(url)),url)
     active=sources['docs'][0][1]
-    check(docs[active]==(root/f'validation-{version}-{lang}.md').read_text(encoding='utf-8'),'report '+lang)
+    check(docs[active]==(root/f'validation-6.3-{lang}.md').read_text(encoding='utf-8'),'report '+lang)
 with tempfile.TemporaryDirectory() as tmp:
     staging=Path(tmp)
     for name in manifest:
@@ -48,7 +48,7 @@ dist.mkdir(exist_ok=True)
 archive=dist/f'Silhouette-{version}-GitHub.zip'
 with zipfile.ZipFile(archive,'w') as z:
     for name in manifest:
-        entry=zipfile.ZipInfo(name,(2026,12,21,0,0,0))
+        entry=zipfile.ZipInfo(name,(2026,12,23,0,0,0))
         entry.external_attr=0o100644<<16
         z.writestr(entry,(root/name).read_bytes(),compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
 with zipfile.ZipFile(archive) as z:

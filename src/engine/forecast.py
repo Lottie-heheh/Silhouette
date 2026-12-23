@@ -59,6 +59,14 @@ def exposure(d, start):
     return max(0., months_since(start, d)) if start else 0.
 
 
+def training_history(profile):
+    # This switch affects history only. Stored dates and readings can be restored.
+    if profile.get("neverTrained") is True:
+        return None, 0.
+    return (read_date(profile.get("trainingDate"), "Начало тренировок", optional=True),
+            number(profile.get("pastTrainingRate", .5), "Темп тренировок в прошлом", 0, 1))
+
+
 def prepare(profile, visits):
     ref = read_date(profile.get("referenceDate"), "Дата отсчёта")
     hrt = read_date(profile.get("hrtDate"), "Начало ГАНТ", optional=True)
@@ -76,8 +84,7 @@ def prepare(profile, visits):
     params["training_focus"] = mode
     if not isinstance(visits, list) or len(visits) > 400:
         raise ValueError("Один журнал поддерживает до 400 дат.")
-    training_start = read_date(profile.get("trainingDate"), "Начало тренировок", optional=True)
-    training_pace = number(profile.get("pastTrainingRate", .5), "Темп тренировок в прошлом", 0, 1)
+    training_start, training_pace = training_history(profile)
     rows = []
     for visit in visits:
         stamp = read_date(visit.get("date"), "Дата измерения")
@@ -85,7 +92,7 @@ def prepare(profile, visits):
             raise ValueError("В журнале есть измерение раньше даты отсчёта.")
         elapsed = months_since(ref, stamp)
         h = number(visit.get("hrtMonths"), "Месяцы ГАНТ", 0, elapsed + .000001, optional=True)
-        t = number(visit.get("trainingMonths"), "Месяцы тренировок", 0, min(600., elapsed + 12 * age), optional=True)
+        t = 0. if profile.get("neverTrained") is True else number(visit.get("trainingMonths"), "Месяцы тренировок", 0, min(600., elapsed + 12 * age), optional=True)
         state = dict(weight_kg=number(visit.get("weight"), "Вес визита", 20, 350),
                      elapsed_months=elapsed, hrt_months=exposure(stamp, hrt) if h is None else h)
         obs, sigma = {}, {}
@@ -197,11 +204,12 @@ def forecast(payload):
     params["familyShift"]=number(options.get("familyShift",0.),"Family scenario",-1.,1.)
     params["mechanistic"]=options.get("tapeMode")=="mechanistic"
     params["jointTrend"]=options.get("tapeMode","trend")=="trend"
-    training_start = read_date(profile.get("trainingDate"), "Начало тренировок", optional=True)
+    training_start, training_pace = training_history(profile)
     origin, last_state = last if last else (ref, {"weight_kg": params.get("reference_weight_kg", 72.3),
         "hrt_months": exposure(ref, hrt),
-        "training_months": exposure(ref, training_start) * number(profile.get("pastTrainingRate", .5), "Темп тренировок в прошлом", 0, 1)})
+        "training_months": exposure(ref, training_start) * training_pace})
     horizon = int(number(options.get("horizon", 12), "Горизонт", 1, 60))
+    plan_months = number(options.get("planMonths", horizon), "Plan duration", 1, 60)
     if params["age"] + (months_since(ref, origin) + horizon) / 12 > 79:
         raise ValueError("Выберите горизонт, который заканчивается до 79 лет.")
     keys = list(dict.fromkeys(payload.get("keys", ["waist", "hip", "bust"])))
@@ -312,6 +320,11 @@ def forecast(payload):
                 if 0 < day < round(horizon*DAYS_PER_MONTH) and day not in dated:
                     sample_months.add(day/DAYS_PER_MONTH)
                     dated.add(day)
+        # Extend a fixed target path without changing its slope.
+        if mode=="target" and plan_months < horizon:
+            sample_months.add(plan_months)
+        if options.get("endpointsOnly"):
+            sample_months={0.,float(horizon)}
         for month in sorted(sample_months):
             fraction = month / horizon
             stamp = origin + timedelta(days=round(horizon * fraction * DAYS_PER_MONTH))
@@ -334,7 +347,7 @@ def forecast(payload):
             if mode == "schedule":
                 state["weight_kg"] = float(np.interp(month, weight_months, weight_values))
             elif mode != "model" or not month:
-                state["weight_kg"] = base_weight + (target_weight - base_weight) * fraction
+                state["weight_kg"] = base_weight + (target_weight - base_weight) * min(1.,month / plan_months)
             prediction, valid = model.predict(state)
             support = float(weights[valid].sum())
             minimum_mass = min(minimum_mass, support)
@@ -419,6 +432,8 @@ def forecast(payload):
             measured = {k:v for k,v in measured.items() if k in requested}
             points.append(dict(date=stamp.isoformat(), values=values, measurement=measured,
                                hrtMonths=state["hrt_months"], trainingMonths=state["training_months"]))
+        if options.get("endpointsOnly"):
+            return dict(points=points, origin=origin.isoformat(), minimumMass=minimum_mass)
         contributions=explain(model,first63,(prediction,valid,elapsed,extra63),points,requested,trends,weights)
         timing=kinetics.report(model,weights,weighted_quantile,baseline_h)
         diagnostics = model.diagnostics()
