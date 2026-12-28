@@ -27,3 +27,21 @@ for(const source of scopes){
  assert.ok(source.includes('value="30"')&&source.includes('value="25"'));
 }
 console.log("PASS bilingual weight interpolation, source isolation, earlier dates and conflict handling");
+
+// A numbered item may have a heading plus several paragraphs in both editions.
+// Reserve a gutter on the item, so additional paragraphs remain in normal flow.
+const css=html.split('<style>')[1].split('</style>')[0];
+const guides=Array.from(app.matchAll(/^const guide = (.*);$/gm),m=>JSON.parse(m[1]));
+assert.equal(guides.length,2);
+for(const guide of guides){
+ const lists=Array.from(guide.matchAll(/<ol class="steps">([\s\S]*?)<\/ol>/g),m=>m[1]);
+ assert.equal(lists.length,2);
+ for(const list of lists){
+  const steps=Array.from(list.matchAll(/<li>([\s\S]*?)<\/li>/g),m=>m[1]);
+  assert.ok(steps.length&&steps.some(s=>s.split('<p>').length>2),'Exercise at least one multi-paragraph step per list');
+ }
+}
+assert.match(css,/\.steps\s*>\s*li\s*\{[^}]*padding-inline-start\s*:/);
+assert.match(css,/\.steps\s*>\s*li::before\s*\{[^}]*position:\s*absolute/);
+assert.doesNotMatch(css,/\.steps\b[^{}]*\{[^}]*grid-row\s*:\s*span\s*\d+/);
+console.log("PASS multi-paragraph guides in Russian and English");

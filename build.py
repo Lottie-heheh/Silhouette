@@ -42,7 +42,7 @@ def build():
     raw=html.split('id="offline-app">',1)[1].split('</script>',1)[0].encode('utf-8')
     html=html.replace('@@HASH@@',encode(hashlib.sha256(raw).digest()))
     assert not re.search(r'@@[a-zA-Z0-9./-]+@@',html)
-    for name in ['docs/index.html','release-7.0.html']:
+    for name in ['docs/index.html','release-7.0.1.html']:
         file=ROOT/name
         file.parent.mkdir(exist_ok=True)
         file.write_bytes(html.encode('utf-8'))

@@ -2,7 +2,7 @@
 from pathlib import Path
 import base64, hashlib, json, re, shutil, tempfile, zipfile, subprocess, sys
 root=Path(__file__).resolve().parent
-version='7.0'
+version='7.0.1'
 site=root/'docs/index.html'
 asset=root/f'release-{version}.html'
 dist=root/'dist'
@@ -48,12 +48,25 @@ dist.mkdir(exist_ok=True)
 archive=dist/f'Silhouette-{version}-GitHub.zip'
 with zipfile.ZipFile(archive,'w') as z:
     for name in manifest:
-        entry=zipfile.ZipInfo(name,(2026,12,23,0,0,0))
+        entry=zipfile.ZipInfo(name,(2026,12,29,0,0,0))
         entry.external_attr=0o100644<<16
         z.writestr(entry,(root/name).read_bytes(),compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
 with zipfile.ZipFile(archive) as z:
     check(not z.testzip() and z.namelist()==manifest,'zip verification')
 for path in [asset,site,root/'DEPLOY.md',root/'RELEASE.md']:shutil.copyfile(path,dist/path.name)
 checks=[archive,dist/asset.name,dist/site.name,dist/'DEPLOY.md',dist/'RELEASE.md']
+# The offline bundle includes only the checksums of the files it contains.
+offline=dist/f'Silhouette-{version}-Release.zip'
+contents={f.name:f.read_bytes() for f in (dist/asset.name,dist/'DEPLOY.md',dist/'RELEASE.md')}
+contents['SHA256SUMS.txt']=''.join(f'{sha(data)}  {name}\n' for name,data in contents.items()).encode()
+with zipfile.ZipFile(offline,'w') as z:
+    for name,data in contents.items():
+        entry=zipfile.ZipInfo(name,(2026,12,29,0,0,0))
+        entry.external_attr=0o100644<<16
+        z.writestr(entry,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+with zipfile.ZipFile(offline) as z:
+    check(not z.testzip() and z.namelist()==list(contents),'offline archive contents')
+    for name,data in contents.items():check(z.read(name)==data,'offline archive '+name)
+checks.append(offline)
 (dist/'SHA256SUMS.txt').write_text(''.join(f'{sha(f.read_bytes())}  {f.name}\n' for f in checks),encoding='utf-8')
-print('OK',archive.name,len(manifest),'files. HTML sha256',sha(asset.read_bytes()))
+print('OK',archive.name,len(manifest),'files,',offline.name,'HTML sha256',sha(asset.read_bytes()))

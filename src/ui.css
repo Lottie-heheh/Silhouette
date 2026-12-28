@@ -14,14 +14,14 @@ nav a[aria-current],nav a:hover,.button:hover,.range button[aria-pressed=true],.
 .field input,.field select,select,input{background:#191b1d;border:1px solid #444649;border-radius:10px;padding:.66rem .78rem;min-width:0;max-width:100%}
 input[type=checkbox]{padding:0;accent-color:var(--accent)}
 .button,.coach7 button,.strip7 button,.switch7 button,.repeat7,.ask7,.date7,.pick7 button,.tour-tip7,.readings7 button{border-radius:11px;transition:background .16s ease,color .16s ease}
-.button{min-height:40px;padding:.6rem 1rem}
+.button{min-height:40px;padding:.6rem 1rem;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .button.primary,#shelves button[aria-pressed=true]{background:var(--accent);border-color:transparent;color:var(--ink);font-weight:620}
 .button.primary:hover{background:#f5c5c8;color:var(--ink)}
 main{max-width:1200px}
 .hero{margin-bottom:24px;align-items:center}
 h1{font-size:clamp(1.7rem,3vw,2.4rem);font-weight:630;letter-spacing:-.04em}
 h2{font-size:1.15rem;letter-spacing:-.018em}
-h1,h2,h3,p{overflow-wrap:anywhere}
+h1,h2,h3,p,.field,summary,.score-parts7 small{overflow-wrap:anywhere}
 .card,.steps7,.mini7,.ahead7 a,.tile7,.empty7{border-radius:18px;min-width:0}
 small,.hint{color:var(--muted);font-size:.85rem;line-height:1.55}
 .form,.fields,.fields>*,.main-shell,.score-layout,.score-layout>*,.personal>*,.stack,.outlook,.legend,.chart-stage{min-width:0}
@@ -115,7 +115,7 @@ canvas{touch-action:pan-y;cursor:crosshair}
 .ask7{width:36px;height:36px;border-radius:50%;border:1px solid #9a777e;color:var(--accent);font-weight:650;padding:0}
 .new7{box-shadow:0 0 0 5px #edafb529}
 .top-actions{position:relative}
-.tour-tip7{position:absolute;top:calc(100% + 9px);right:0;z-index:9;background:#f0c3c6;color:#241e20;font-size:.84rem;box-shadow:0 5px 22px #0005}
+.tour-tip7{position:absolute;top:calc(100% + 5px);right:0;z-index:9;padding-block:5px;line-height:1.3;background:#f0c3c6;color:#241e20;font-size:.84rem;box-shadow:0 5px 22px #0005}
 .shade7,.spot7,.coach7{position:fixed;z-index:100}
 .shade7{inset:0}
 .spot7{border-radius:12px;border:2px solid var(--accent);box-shadow:0 0 0 200vmax #06080ac9;pointer-events:none}
@@ -126,6 +126,9 @@ canvas{touch-action:pan-y;cursor:crosshair}
 .language-ball{border-color:#9f8386;background:#392d31}
 .language-ball:nth-child(2){border-color:#748d9c;background:#25323b}
 .language-ball:hover{background:#42444a}
+@media(min-width:671px) and (max-width:1090px){
+ .brand{margin-inline:0;gap:8px}
+}
 @media(max-width:900px){.topbar #breadcrumb{display:none}.top-actions{width:100%;justify-content:flex-end;gap:10px}.tiles7{grid-template-columns:1fr 1fr}.steps7 .fields{grid-template-columns:1fr 1fr}}
 @media(max-width:670px){
  .shell{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
@@ -134,12 +137,12 @@ canvas{touch-action:pan-y;cursor:crosshair}
  nav a[aria-current]{box-shadow:inset 0 2px var(--accent)}
  nav a span.wide7{display:none}nav a span.narrow7{display:block;font-size:clamp(10px,2.9vw,12px);white-space:nowrap;letter-spacing:-.02em}
  .rail{padding:12px 16px 0;border:0;background:var(--bg)}
- .brand{margin:0;gap:8px}.brand strong{font-size:17px}.brand small{font-size:11px}
+ .brand{align-self:flex-start;margin:0;gap:8px}.brand strong{font-size:17px}.brand small{font-size:11px}
  .topbar{padding:8px 14px;min-height:0}
  .top-actions{justify-content:start;gap:8px;font-size:12px;flex-wrap:wrap}
  .top-actions .button{font-size:12px;min-height:32px;padding:5px 7px}
  .ask7{position:absolute;right:0;bottom:calc(100% + 10px)}
- .tour-tip7{bottom:calc(100% + 10px);top:auto;right:46px;padding:7px 8px;max-width:45vw;font-size:.75rem}
+ .tour-tip7{bottom:calc(100% + 10px);top:auto;right:46px;padding:6px;max-width:min(45vw,calc(100vw - 184px));font-size:12px;line-height:1.3}
  main{padding:22px 14px}
  .hero{align-items:flex-start;gap:13px;margin:0 0 18px;flex-direction:column}.hero p{font-size:.92rem}
  .step7 .form{padding:0 15px 18px}.step7 summary{padding:16px 14px;gap:12px}
@@ -161,11 +164,18 @@ canvas{touch-action:pan-y;cursor:crosshair}
  .large7{padding:12px!important}.large7 .chart-stage,.large7 canvas{height:48dvh}
  .card .fields{grid-template-columns:1fr}
  .outlook .cards{gap:5px}
- .outlook .stat small{font-size:.72rem}
+ .outlook .stat small{font-size:.72rem;overflow-wrap:anywhere}
+ #forecast-stats{container-type:inline-size}
+ @container (max-width:18rem){
+  #forecast-stats .stat{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;padding:.3rem .6rem}
+ }
  .outlook .stat strong{font-size:.91rem;overflow-wrap:anywhere}
  .range{gap:0}.range button{font-size:.76rem}
  dialog{padding:16px}
  input,select{font-size:16px}
+}
+@media(max-width:399px){
+ .top-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center;gap:10px 8px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .history-choice7{display:grid;align-content:start;gap:10px}

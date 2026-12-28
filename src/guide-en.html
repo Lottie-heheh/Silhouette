@@ -3,7 +3,7 @@
 <section class="card"><h2>Getting started</h2>
 <ol class="steps">
 <li><a href="#home">Home</a><p>Enter your current age, height and weight. This creates today's entry. Add dates for hormone therapy (HT) and training if known. You can revisit each step. Tap “?” for a tour of the current section.</p></li>
-<li><a href="#journal">Measurements</a><p>Choose a date or open an entry. Weight is required. One other measurement, such as waist, is enough. Select a body area in “How to measure · illustrated”. Use “+ Repeat” to add readings.</p><p>“≈” marks a weight suggested from a nearby date or interpolated linearly between two known dates. Replace it with your actual weight if known. The model uses the saved value as input.</p><p>Values uses separate scales. “±” and “%” show change from the first reading of each metric.</p></li>
+<li><a href="#journal">Measurements</a><p>Choose a date or open an entry. Weight is required. One other measurement, such as waist, is enough. Select a body area in “How to measure · illustrated”. Use “+ Repeat” to add readings.</p><p>“≈” marks a weight suggested from a nearby date or interpolated linearly between two known dates. Replace it with your actual weight if known. The model uses the saved value as input.</p><p>In “Values”, each measurement has its own scale. “±” and “%” show change from the first reading of each metric.</p></li>
 <li><a href="#profile">My plan</a><p>Set the duration, weight path and optional HT and training settings. A target weight is reached at the end of the plan and held thereafter.</p></li>
 <li><a href="#forecast">Forecast</a><p>The viewing horizon is independent of the plan. Tap to pin a date and use the arrows to step through points. Zoom only changes what you see. A dashed forecast indicates a missing personal measurement. Open Values by date for numbers or <a href="#research">Forecast details</a> for model assumptions.</p></li>
 <li><a href="#score">Body proportions</a><p>Find weight by Score compares whole kilograms within BMI 19–30 or 19–25 by Score at plan end. Each weight path is linear. Other settings stay fixed. This model result cannot determine a healthy weight. Applying the result requires confirmation.</p></li>
@@ -12,11 +12,11 @@
 <section class="card"><details><summary>Updating and moving your journal</summary>
 <p>On the existing site, use the same browser profile. Check the latest date, a few measurements and saved plans. A new HTML file, domain or browser can open with an empty journal.</p>
 <p>To transfer your entries, select Data &amp; backups → Open backup and choose your JSON. Import replaces the current journal. First save any entries you want to keep. Keep personal JSON files off GitHub.</p>
-<p>Version 7.0 uses the 6.3 calibration. Changing the viewing horizon keeps the target date fixed. To compare versions, use the same origin, measurements and plans. JSON preserves scenario settings. It does not contain past forecast results.</p></details></section>
+<p>Version 7.0.1 uses the 6.3 calibration. Changing the viewing horizon keeps the target date fixed. To compare versions, use the same origin, measurements and plans. JSON preserves scenario settings. It does not contain past forecast results.</p></details></section>
 <section class="card"><details><summary>What changed in 6.3</summary>
 <p>Compare tissue estimates before and after the group correction. Open “What drives the change” in Forecast details. If adjustments reverse the direction, review both modes.</p>
 <p>Across 21 journals, three-month hip forecasts assuming stable weight had a mean absolute error of 2.24 cm. Repeating the last reading gave 2.00 cm. Individual one-year breast forecasts still lack independent validation.</p>
-<p>The 6.3 report in <a href="#sources">Sources</a> explains the data, formulas and limits.</p></details></section>
+<p>The 6.3 report in <a href="#sources">About</a> explains the data, formulas and limits.</p></details></section>
 <section class="card"><h2>How to take measurements</h2>
 <p>A few consistent measurements are more useful than many taken in different ways. Keep the tape level and snug without pressing into the skin. Use centimetres and kilograms.</p>
 <details><summary>Where to place the tape</summary>
@@ -85,5 +85,5 @@
 <section class="card"><h2>Limits and privacy</h2>
 <p>This model is designed for adults after androgen-driven puberty, primarily for exploring feminising HRT. Starting limits are age 18–70, height 130–220 cm and BMI 16–45. Accuracy varies within those ranges. <a href="#sources">Explore the evidence and model checks</a>.</p>
 <p>Once the page loads, calculations run on your device. Your browser stores your journal. Clearing site data, switching browsers, changing domains or moving a local HTML file may make earlier entries inaccessible. Back up your journal. JSON files contain your data in plain text.</p></section>
-<section class="card"><h2>About Silhouette</h2><p>Silhouette 7.0 · 23 December 2026</p><p>AI co-author — ChatGPT (OpenAI), credited in the project as “6.3 Astra”. Contributions included model design, implementation, testing and documentation.</p><p>The app runs locally and requires no connection to ChatGPT.</p></section>
+<section class="card"><h2>About Silhouette</h2><p>Silhouette 7.0.1 · 29 December 2026</p><p>AI co-author — ChatGPT (OpenAI), credited in the project as “6.3 Astra”. Contributions included model design, implementation, testing and documentation.</p><p>The app runs locally and requires no connection to ChatGPT.</p></section>
 </div>
